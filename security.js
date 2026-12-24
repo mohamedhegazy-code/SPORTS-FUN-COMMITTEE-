@@ -112,6 +112,8 @@ const ROUTE_MODULES = [
   [/^\/api\/admin\/no-show(s|-settings)(\/|$)/, "members"],
   [/^\/api\/admin\/reset-requests(\/|$)/, "members"],
   [/^\/api\/admin\/alerts(\/|$)/, "members"],
+  [/^\/api\/admin\/announcements(\/|$)/, "messages"],
+  [/^\/api\/admin\/reminders$/, "events"],
   [/^\/api\/admin\/message-links(\/|$)/, "links"],
   [/^\/api\/settings(\/|$)/, "settings"],
 ];

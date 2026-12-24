@@ -831,6 +831,13 @@ function readDb() {
   db.alertSettings = Object.assign({ emailEnabled: true, smsEnabled: true, lastSentAt: null, siteUrl: "" }, db.alertSettings || {});
   if (!Array.isArray(db.alertLog)) db.alertLog = [];
   db.nextIds.alertLog = db.nextIds.alertLog || 1;
+  // Member notifications (portal inbox + email queue), committee announcements, one-time password-reset links.
+  if (!Array.isArray(db.notifications)) db.notifications = [];
+  if (!Array.isArray(db.announcements)) db.announcements = [];
+  if (!Array.isArray(db.resetTokens)) db.resetTokens = [];
+  if (!db.mailStats || typeof db.mailStats !== "object") db.mailStats = { day: "", sent: 0 };
+  db.nextIds.notification = db.nextIds.notification || (db.notifications.reduce((a, n) => Math.max(a, n.id || 0), 0) + 1);
+  db.nextIds.announcement = db.nextIds.announcement || (db.announcements.reduce((a, n) => Math.max(a, n.id || 0), 0) + 1);
   // Branding: admin-set primary/accent colors and an optional logo, applied
   // across every page (they're just CSS custom properties overridden at
   // runtime). Defaults match the original hardcoded styles.css values, so a
@@ -2080,6 +2087,7 @@ app.post("/api/me/passkeys", requireMember, (req, res) => {
     lastUsedAt: null,
   });
   logActivity(db, { actorType: "member", actorId: member.membershipNumber, actorName: member.name, action: "member.passkey_added", details: `${member.name} (#${member.membershipNumber}) turned on passkey sign-in` });
+  notifyMember(db, member.membershipNumber, "passkey_added", {});
   writeDb(db);
   res.status(201).json({ ok: true, passkeys: member.passkeys.map(publicPasskey) });
 });
@@ -2376,6 +2384,7 @@ app.post("/api/auth/change-password", async (req, res) => {
   // Members issued a temporary password by the admin (see send-credentials)
   // are held at the same gate until they set their own.
   freshAccount.mustChangePassword = false;
+  if (session.type === "member") notifyMember(freshDb, session.id, "password_changed", {});
   writeDb(freshDb);
   res.json({
     ok: true,
@@ -3304,6 +3313,7 @@ app.post("/api/me/recovery-pin", requireMember, async (req, res) => {
   const member = db.members[req.member.membershipNumber];
   if (!member) return res.status(401).json({ error: "Please log in" });
   member.recoveryPinHash = recoveryPinHash;
+  notifyMember(db, member.membershipNumber, "secret_code_changed", {});
   writeDb(db);
   res.json({ ok: true, hasRecoveryPin: !!member.recoveryPinHash });
 });
@@ -3512,7 +3522,7 @@ app.post("/api/auth/forgot-find", (req, res) => {
   const activated = onNumber.filter((m) => m.passwordHash);
   const accounts = activated
     .filter((m) => (m.memberType === "follower" ? "follower" : "main") === type)
-    .map((m) => ({ ...accountHint(m), requested: !!openResetRequestFor(db, m.membershipNumber) }));
+    .map((m) => ({ ...accountHint(m), requested: !!openResetRequestFor(db, m.membershipNumber), emailHint: validMemberEmail(m) && Alerts.emailMode() !== "none" ? Alerts.maskEmail(m.email) : "" }));
   if (!accounts.length) {
     // Throttles guessing numbers one by one - same budget as wrong passwords.
     recordLoginFailure(req.ip);
@@ -3592,6 +3602,486 @@ app.post("/api/admin/reset-requests/:id/dismiss", requireStaffRole("admin"), (re
   logActivity(db, { actorType: "staff", actorId: req.staff.username, actorName: req.staff.name, action: "member.password_request_dismissed", details: `${r.name} (#${r.membershipNumber})` });
   writeDb(db);
   res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// MEMBER NOTIFICATIONS - portal inbox + email, password reset by email, announcements
+// ---------------------------------------------------------------------------
+// Every message a member should hear about (registration, waiting list, reminders, event changes, security notices,
+// committee announcements) is written ONCE as a notification in db.notifications. It always shows in the member's
+// portal inbox (the bell). If the member has an email address and has not switched that kind off, it is also queued
+// for email (emailStatus "pending"); a background worker sends the queue, one small batch at a time, within a daily
+// limit (MAIL_DAILY_LIMIT, default 250 - Brevo's free plan allows 300 a day), so a big announcement can never
+// overrun the plan or block the site. Security notices ignore the member's switches. Texts live in member_notify.js.
+const MemberNotify = require("./member_notify");
+const MAIL_DAILY_LIMIT = Math.max(1, Number(process.env.MAIL_DAILY_LIMIT) || 250);
+const MAIL_BATCH = 10;
+const MAIL_MAX_ATTEMPTS = 3;
+const MAIL_RETRY_MS = 10 * 60 * 1000;
+const MAIL_EXPIRE_MS = 3 * 24 * 60 * 60 * 1000; // a queued message older than this is no longer worth sending
+const NOTES_PER_MEMBER = 60;
+const NOTES_MAX_AGE_MS = 120 * 24 * 60 * 60 * 1000;
+const REMINDER_MIN_AGE_MS = process.env.REMINDER_MIN_AGE_MS !== undefined ? Number(process.env.REMINDER_MIN_AGE_MS) : 12 * 3600 * 1000;
+const RESET_TOKEN_MINUTES = 30;
+const RESET_PER_MEMBER_PER_HOUR = 3;
+
+function evCtx(event, extra) {
+  return Object.assign(
+    { eventId: event ? event.id : null, eventNameEn: event ? event.nameEn : "", eventNameAr: event ? event.nameAr || "" : "", date: event ? event.date : "", startTime: event ? event.startTime || "" : "", locationEn: event ? event.locationEn || "" : "", locationAr: event ? event.locationAr || "" : "" },
+    extra || {}
+  );
+}
+function validMemberEmail(m) {
+  return !!(m && typeof m.email === "string" && Alerts.isEmail(m.email));
+}
+// The text of a notification (announcements keep their text once, in db.announcements).
+function noteText(db, n) {
+  if (n.annId) {
+    const a = (db.announcements || []).find((x) => x.id === n.annId);
+    if (a) return { titleEn: a.titleEn, titleAr: a.titleAr, bodyEn: a.bodyEn, bodyAr: a.bodyAr, view: "events" };
+  }
+  return { titleEn: n.titleEn || "", titleAr: n.titleAr || "", bodyEn: n.bodyEn || "", bodyAr: n.bodyAr || "", view: n.view || "events" };
+}
+// Adds a notification for one member. Call it inside a handler BEFORE its writeDb(db).
+// opts: { annId, emailTo (override address, e.g. the OLD email after a change) }
+function notifyMember(db, num, type, ctx, opts) {
+  const member = db.members[num];
+  if (!member || member.archivedAt) return null;
+  opts = opts || {};
+  const cat = MemberNotify.categoryOf(type);
+  const note = { id: db.nextIds.notification++, to: num, type, cat, eventId: (ctx && ctx.eventId) || null, createdAt: new Date().toISOString(), readAt: null, emailStatus: "none", attempts: 0 };
+  if (opts.annId) note.annId = opts.annId;
+  else Object.assign(note, MemberNotify.build(type, ctx || {}));
+  const optOut = member.mailOptOut || {};
+  const to = opts.emailTo ? String(opts.emailTo) : validMemberEmail(member) ? member.email.trim() : "";
+  if (to && Alerts.isEmail(to) && !(cat !== "security" && optOut[cat])) {
+    note.emailStatus = "pending";
+    if (opts.emailTo) note.emailTo = to;
+  }
+  db.notifications.push(note);
+  // keep the list bounded: newest NOTES_PER_MEMBER per member, nothing older than NOTES_MAX_AGE_MS
+  const mine = db.notifications.filter((x) => x.to === num);
+  if (mine.length > NOTES_PER_MEMBER + 20) {
+    const drop = new Set(mine.slice(0, mine.length - NOTES_PER_MEMBER).map((x) => x.id));
+    db.notifications = db.notifications.filter((x) => !drop.has(x.id) || x.emailStatus === "pending");
+  }
+  if (note.emailStatus === "pending") scheduleMemberMail(1500);
+  return note;
+}
+function pruneNotifications(db) {
+  const cutoff = Date.now() - NOTES_MAX_AGE_MS;
+  const before = db.notifications.length;
+  db.notifications = db.notifications.filter((n) => Date.parse(n.createdAt) > cutoff);
+  return before - db.notifications.length;
+}
+
+let memberMailTimer = null;
+let memberMailDue = 0;
+let memberMailBusy = false;
+// One pending timer at most; asking for an EARLIER run replaces a later one (so a long "try again tomorrow" wait
+// never delays a message that can go out now).
+function scheduleMemberMail(delayMs) {
+  const wait = delayMs == null ? 1500 : delayMs;
+  const due = Date.now() + wait;
+  if (memberMailTimer) {
+    if (memberMailDue <= due) return;
+    clearTimeout(memberMailTimer);
+  }
+  memberMailDue = due;
+  memberMailTimer = setTimeout(() => {
+    memberMailTimer = null;
+    flushMemberMail().catch((e) => console.error("member mail failed:", e.message));
+  }, wait);
+  if (memberMailTimer.unref) memberMailTimer.unref();
+}
+const mailDay = () => new Date().toISOString().slice(0, 10);
+function mailRoom(db) {
+  if (!db.mailStats || db.mailStats.day !== mailDay()) db.mailStats = { day: mailDay(), sent: 0 };
+  return Math.max(0, MAIL_DAILY_LIMIT - db.mailStats.sent);
+}
+let memberMailRerun = false;
+async function flushMemberMail() {
+  if (memberMailBusy) { memberMailRerun = true; return; } // something was queued while a batch was being sent
+  memberMailBusy = true;
+  memberMailRerun = false;
+  let again = 0;
+  try {
+    for (let loop = 0; loop < 2000; loop++) {
+      if (Alerts.emailMode() === "none") return; // nothing can be sent yet; the queue waits
+      const db = readDb();
+      const nowMs = Date.now();
+      let dirty = false;
+      for (const n of db.notifications) {
+        if (n.emailStatus === "pending" && nowMs - Date.parse(n.createdAt) > MAIL_EXPIRE_MS) { n.emailStatus = "expired"; dirty = true; }
+        if (n.emailStatus === "sending" && nowMs - Date.parse(n.sendingAt || n.createdAt) > 10 * 60 * 1000) { n.emailStatus = "pending"; dirty = true; } // a crash mid-send
+      }
+      const room = mailRoom(db);
+      const due = db.notifications.filter((n) => n.emailStatus === "pending" && (!n.retryAt || Date.parse(n.retryAt) <= nowMs));
+      const waiting = db.notifications.filter((n) => n.emailStatus === "pending").length;
+      if (!due.length || !room) {
+        if (dirty) writeDb(db);
+        if (waiting) again = !room ? 30 * 60 * 1000 : MAIL_RETRY_MS;
+        return;
+      }
+      const batch = due.slice(0, Math.min(MAIL_BATCH, room));
+      const stamp = new Date().toISOString();
+      for (const n of batch) { n.emailStatus = "sending"; n.sendingAt = stamp; }
+      db.mailStats.sent += batch.length;
+      writeDb(db);
+      const siteUrl = process.env.PUBLIC_URL || (db.alertSettings && db.alertSettings.siteUrl) || "";
+      const results = [];
+      for (const n of batch) {
+        const member = db.members[n.to];
+        const to = n.emailTo || (member && validMemberEmail(member) ? member.email.trim() : "");
+        const text = noteText(db, n);
+        const msg = MemberNotify.emailFor({ type: n.type, ...text }, siteUrl);
+        const r = to ? await Alerts.sendEmail({ to, subject: msg.subject, text: msg.text, html: msg.html }) : { ok: false, error: "No email address" };
+        results.push({ id: n.id, r });
+      }
+      const db2 = readDb();
+      const byId = new Map(db2.notifications.map((x) => [x.id, x]));
+      for (const { id, r } of results) {
+        const n = byId.get(id);
+        if (!n) continue;
+        if (r.ok) { n.emailStatus = "sent"; n.emailedAt = new Date().toISOString(); delete n.sendingAt; delete n.error; }
+        else {
+          n.attempts = (n.attempts || 0) + 1;
+          n.error = String(r.error || "failed").slice(0, 120);
+          delete n.sendingAt;
+          if (n.attempts >= MAIL_MAX_ATTEMPTS || r.error === "No email address" || r.error === "Invalid email address") n.emailStatus = "failed";
+          else { n.emailStatus = "pending"; n.retryAt = new Date(Date.now() + MAIL_RETRY_MS).toISOString(); }
+        }
+      }
+      writeDb(db2);
+    }
+  } finally {
+    memberMailBusy = false;
+    if (memberMailRerun) scheduleMemberMail(500);
+    if (again) scheduleMemberMail(again);
+  }
+}
+
+// ---- reminders: once per registration, 1-2 days before the event (club time) ----
+function runEventReminders() {
+  const db = readDb();
+  const today = cairoToday();
+  const perMember = new Map(); // "num|eventId" -> { event, num, names:[], regs:[], days }
+  for (const r of db.registrations) {
+    if (r.waitlisted || r.checkedIn || r.emailReminderAt) continue;
+    const ev = db.events.find((e) => e.id === r.eventId);
+    if (!ev || !ev.date) continue;
+    const days = MemberNotify.daysAway(ev.date, today);
+    if (days == null || days < 1 || days > 2) continue;
+    if (Date.now() - Date.parse(r.registeredAt || 0) < REMINDER_MIN_AGE_MS) continue; // just registered: the confirmation is enough
+    const key = r.membershipNumber + "|" + ev.id;
+    if (!perMember.has(key)) perMember.set(key, { ev, num: r.membershipNumber, names: [], regs: [], days });
+    const g = perMember.get(key);
+    g.regs.push(r);
+    if (r.dependentName) g.names.push(r.dependentName);
+  }
+  if (!perMember.size) return 0;
+  let n = 0;
+  for (const g of perMember.values()) {
+    for (const r of g.regs) r.emailReminderAt = new Date().toISOString();
+    if (!db.members[g.num]) continue;
+    notifyMember(db, g.num, "reminder", evCtx(g.ev, { days: g.days, attendee: g.names.join("، ") }));
+    n++;
+  }
+  writeDb(db);
+  return n;
+}
+function startMemberNotifyJobs() {
+  const tick = () => { try { runEventReminders(); } catch (e) { console.error("reminders failed:", e.message); } scheduleMemberMail(0); };
+  setTimeout(tick, 20000).unref();
+  setInterval(tick, 30 * 60 * 1000).unref();
+  setInterval(() => { try { const db = readDb(); if (pruneNotifications(db)) writeDb(db); } catch (_) {} }, 24 * 3600 * 1000).unref();
+}
+
+// ---- tell members about changes to events they are registered for ----
+function eventPeople(db, eventId) {
+  const by = new Map(); // membershipNumber -> names
+  for (const r of db.registrations) {
+    if (r.eventId !== eventId) continue;
+    if (!by.has(r.membershipNumber)) by.set(r.membershipNumber, []);
+    if (r.dependentName) by.get(r.membershipNumber).push(r.dependentName);
+  }
+  return by;
+}
+function notifyEventChanged(db, event, before) {
+  const bits = [];
+  const bitsAr = [];
+  if (before.date !== event.date) { bits.push("date"); bitsAr.push("التاريخ"); }
+  if ((before.startTime || "") !== (event.startTime || "") || (before.endTime || "") !== (event.endTime || "")) { bits.push("time"); bitsAr.push("الوقت"); }
+  if ((before.locationEn || "") !== (event.locationEn || "") || (before.locationAr || "") !== (event.locationAr || "")) { bits.push("location"); bitsAr.push("المكان"); }
+  if (!bits.length) return 0;
+  if (event.date && event.date < cairoToday()) return 0; // an event that already happened: nothing to announce
+  const changes = { en: bits.join(", "), ar: bitsAr.join("، ") };
+  let n = 0;
+  for (const [num] of eventPeople(db, event.id)) {
+    if (notifyMember(db, num, "event_changed", evCtx(event, { changes }))) n++;
+  }
+  return n;
+}
+
+// ---- inbox (member) ----
+function shapeNote(db, n) {
+  const t = noteText(db, n);
+  return { id: n.id, type: n.type, cat: n.cat, titleEn: t.titleEn, titleAr: t.titleAr, bodyEn: t.bodyEn, bodyAr: t.bodyAr, view: t.view, createdAt: n.createdAt, read: !!n.readAt };
+}
+app.get("/api/me/notifications", requireMember, (req, res) => {
+  const num = req.member.membershipNumber;
+  const mine = req.db.notifications.filter((n) => n.to === num);
+  const unread = mine.filter((n) => !n.readAt).length;
+  res.set("Cache-Control", "no-store");
+  if (req.query.count) return res.json({ unread });
+  const items = mine.slice(-50).reverse().map((n) => shapeNote(req.db, n));
+  res.json({ unread, items });
+});
+app.post("/api/me/notifications/read", requireMember, (req, res) => {
+  const db = readDb();
+  const num = req.member.membershipNumber;
+  const ids = Array.isArray(req.body && req.body.ids) ? new Set(req.body.ids.map(Number)) : null;
+  const all = !!(req.body && req.body.all);
+  if (!all && !ids) return res.status(400).json({ error: "Nothing to mark" });
+  const now = new Date().toISOString();
+  let changed = 0;
+  for (const n of db.notifications) {
+    if (n.to === num && !n.readAt && (all || ids.has(n.id))) { n.readAt = now; changed++; }
+  }
+  if (changed) writeDb(db);
+  res.json({ ok: true, marked: changed, unread: db.notifications.filter((n) => n.to === num && !n.readAt).length });
+});
+
+// ---- email address + notification switches (member) ----
+function mailSettingsOf(m) {
+  const opt = m.mailOptOut || {};
+  return { hasEmail: validMemberEmail(m), emailMasked: validMemberEmail(m) ? Alerts.maskEmail(m.email) : "", events: !opt.events, announcements: !opt.announcements, canSend: Alerts.emailMode() !== "none" };
+}
+app.get("/api/me/mail-settings", requireMember, (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json(mailSettingsOf(req.db.members[req.member.membershipNumber]));
+});
+app.put("/api/me/mail-settings", requireMember, (req, res) => {
+  const db = readDb();
+  const m = db.members[req.member.membershipNumber];
+  if (!m) return res.status(401).json({ error: "Please sign in" });
+  const b = req.body || {};
+  m.mailOptOut = { events: b.events === false, announcements: b.announcements === false };
+  writeDb(db);
+  res.json({ ok: true, ...mailSettingsOf(m) });
+});
+// Adding or changing the email needs the current password (a stolen session alone must not be able to redirect
+// password-reset links); a member signed in with Face ID has no password to type, so that session is trusted.
+app.put("/api/me/email", requireMember, async (req, res) => {
+  const num = req.member.membershipNumber;
+  const email = String((req.body && req.body.email) || "").trim().slice(0, 120);
+  if (!Alerts.isEmail(email)) return res.status(400).json({ error: "Please enter a valid email address", code: "bad_email" });
+  const sessNow = getSession(req);
+  const viaPasskey = !!(sessNow && sessNow.via === "passkey");
+  if (!viaPasskey) {
+    if (loginRateLimitCheck(req, res)) return;
+    const cur = req.db.members[num];
+    if (!(await bcrypt.compare(String((req.body && req.body.password) || ""), (cur && cur.passwordHash) || ""))) {
+      recordLoginFailure(req.ip);
+      return res.status(401).json({ error: "Current password is incorrect", code: "bad_password" });
+    }
+  }
+  const db = readDb();
+  const m = db.members[num];
+  if (!m) return res.status(401).json({ error: "Please sign in" });
+  const old = validMemberEmail(m) ? m.email.trim() : "";
+  if (old.toLowerCase() === email.toLowerCase()) return res.json({ ok: true, unchanged: true, ...mailSettingsOf(m) });
+  m.email = email;
+  logActivity(db, { actorType: "member", actorId: num, actorName: m.name, action: old ? "member.email_changed" : "member.email_added", details: `${old ? "changed" : "added"} email ${Alerts.maskEmail(email)}` });
+  if (old) {
+    notifyMember(db, num, "email_changed", { newMasked: Alerts.maskEmail(email) }, { emailTo: old }); // warns the OLD address
+    notifyMember(db, num, "email_added", {}, {}); // welcomes the new one
+  } else {
+    notifyMember(db, num, "email_added", {}, {});
+  }
+  writeDb(db);
+  res.json({ ok: true, ...mailSettingsOf(m) });
+});
+
+// ---- password reset by email link ----
+const resetTokenHash = (t) => crypto.createHash("sha256").update(String(t)).digest("hex");
+function dropMemberSessions(num) {
+  let dropped = false;
+  for (const [tok, sess] of sessions) if (sess.type === "member" && sess.id === num) { sessions.delete(tok); dropped = true; }
+  if (dropped) setImmediate(persistSessions);
+}
+app.post("/api/auth/forgot-email", async (req, res) => {
+  if (loginRateLimitCheck(req, res)) return;
+  if (forgotAskLimited(req.ip)) return res.status(429).json({ error: "Too many requests from this device. Please try again later or contact the committee." });
+  const { phone, membershipNumber, memberType } = req.body || {};
+  const key = phoneKey(phone);
+  const num = String(membershipNumber || "").trim();
+  const db = readDb();
+  const member = key && num ? db.members[num] : null;
+  if (!member || member.archivedAt || !member.passwordHash || phoneKey(member.phone) !== key || (member.memberType === "follower" ? "follower" : "main") !== memberType) {
+    recordLoginFailure(req.ip);
+    return res.status(404).json({ error: "We could not match that account to this mobile number. Please contact the committee." });
+  }
+  if (!validMemberEmail(member)) return res.status(400).json({ error: "No email address is saved for this account. Ask the committee for a new password instead.", code: "no_email" });
+  if (Alerts.emailMode() === "none") return res.status(503).json({ error: "Email is not available right now. Ask the committee for a new password instead.", code: "email_off" });
+  forgotAskRecord(req.ip);
+  const nowMs = Date.now();
+  db.resetTokens = (db.resetTokens || []).filter((t) => Date.parse(t.expiresAt) > nowMs - 24 * 3600 * 1000);
+  const recent = db.resetTokens.filter((t) => t.membershipNumber === num && nowMs - Date.parse(t.createdAt) < 3600 * 1000).length;
+  if (recent >= RESET_PER_MEMBER_PER_HOUR) return res.status(429).json({ error: "A reset link was already sent a few times. Please check your inbox (and spam), or ask the committee.", code: "too_many" });
+  const token = crypto.randomBytes(32).toString("base64url");
+  const rec = { hash: resetTokenHash(token), membershipNumber: num, createdAt: new Date(nowMs).toISOString(), expiresAt: new Date(nowMs + RESET_TOKEN_MINUTES * 60000).toISOString(), usedAt: null };
+  for (const t of db.resetTokens) if (t.membershipNumber === num && !t.usedAt) t.usedAt = "superseded"; // only the newest link works
+  db.resetTokens.push(rec);
+  const base = String(process.env.PUBLIC_URL || (db.alertSettings && db.alertSettings.siteUrl) || `${req.protocol}://${req.get("host")}`).replace(/\/+$/, "");
+  const msg = MemberNotify.resetEmail({ link: `${base}/?reset=${token}`, minutes: RESET_TOKEN_MINUTES });
+  if (!db.mailStats || db.mailStats.day !== mailDay()) db.mailStats = { day: mailDay(), sent: 0 };
+  db.mailStats.sent++;
+  writeDb(db);
+  const r = await Alerts.sendEmail({ to: member.email.trim(), subject: msg.subject, text: msg.text, html: msg.html });
+  const db2 = readDb();
+  if (!r.ok) {
+    db2.resetTokens = (db2.resetTokens || []).filter((t) => t.hash !== rec.hash);
+    logActivity(db2, { actorType: "member", actorId: num, actorName: member.name, action: "member.password_reset_email_failed", details: `reset email to ${Alerts.maskEmail(member.email)} failed: ${r.error}` });
+    writeDb(db2);
+    return res.status(502).json({ error: "We could not send the email right now. Ask the committee for a new password instead.", code: "send_failed" });
+  }
+  logActivity(db2, { actorType: "member", actorId: num, actorName: member.name, action: "member.password_reset_emailed", details: `reset link sent to ${Alerts.maskEmail(member.email)}` });
+  writeDb(db2);
+  res.json({ ok: true, sentTo: Alerts.maskEmail(member.email), minutes: RESET_TOKEN_MINUTES });
+});
+function findResetToken(db, token) {
+  if (!token || typeof token !== "string" || token.length < 20 || token.length > 100) return null;
+  const h = resetTokenHash(token);
+  const t = (db.resetTokens || []).find((x) => x.hash === h);
+  if (!t || t.usedAt || Date.parse(t.expiresAt) < Date.now()) return null;
+  const m = db.members[t.membershipNumber];
+  return m && !m.archivedAt && m.passwordHash ? { t, m } : null;
+}
+app.post("/api/auth/reset-check", (req, res) => {
+  if (loginRateLimitCheck(req, res)) return;
+  const found = findResetToken(readDb(), req.body && req.body.token);
+  if (!found) { recordLoginFailure(req.ip); return res.status(400).json({ error: "This link has expired or was already used. Ask for a new one.", code: "bad_token" }); }
+  res.json({ ok: true, loginId: found.m.membershipNumber, name: maskName(found.m.name) });
+});
+app.post("/api/auth/reset-with-token", async (req, res) => {
+  if (loginRateLimitCheck(req, res)) return;
+  const { token, newPassword } = req.body || {};
+  if (!findResetToken(readDb(), token)) { recordLoginFailure(req.ip); return res.status(400).json({ error: "This link has expired or was already used. Ask for a new one.", code: "bad_token" }); }
+  if (!newPassword || String(newPassword).length < 6) return res.status(400).json({ error: "New password must be at least 6 characters" });
+  const hash = await bcrypt.hash(String(newPassword), 10);
+  const db = readDb();
+  const found = findResetToken(db, token); // re-check after the slow hash: a second tab may have used it
+  if (!found) return res.status(400).json({ error: "This link has expired or was already used. Ask for a new one.", code: "bad_token" });
+  const { t, m } = found;
+  t.usedAt = new Date().toISOString();
+  m.passwordHash = hash;
+  m.mustChangePassword = false;
+  closeResetRequests(db, m.membershipNumber, null, "email_link");
+  logActivity(db, { actorType: "member", actorId: m.membershipNumber, actorName: m.name, action: "member.password_reset_by_email", details: "New password chosen from the emailed reset link" });
+  notifyMember(db, m.membershipNumber, "password_changed", {});
+  writeDb(db);
+  dropMemberSessions(m.membershipNumber);
+  res.json({ ok: true, loginId: m.membershipNumber });
+});
+
+// ---- committee announcements (admin) ----
+function announcementAudience(db, body) {
+  const members = Object.values(db.members).filter((m) => !m.archivedAt && m.passwordHash);
+  if (body.audience === "event") {
+    const ev = db.events.find((e) => e.id === Number(body.eventId));
+    if (!ev) return { error: "Choose an event" };
+    const nums = new Set(db.registrations.filter((r) => r.eventId === ev.id).map((r) => r.membershipNumber));
+    return { event: ev, list: members.filter((m) => nums.has(m.membershipNumber)) };
+  }
+  return { list: members };
+}
+let lastAnnouncementAt = 0;
+app.post("/api/admin/announcements", requireStaffRole("admin"), (req, res) => {
+  const b = req.body || {};
+  const clean = (v, max) => String(v || "").trim().slice(0, max);
+  const titleEn = clean(b.titleEn, 120), titleAr = clean(b.titleAr, 120), bodyEn = clean(b.bodyEn, 2000), bodyAr = clean(b.bodyAr, 2000);
+  if (!(titleEn || titleAr) || !(bodyEn || bodyAr)) return res.status(400).json({ error: "Please write a title and a message (Arabic, English or both)" });
+  const db = readDb();
+  const aud = announcementAudience(db, b);
+  if (aud.error) return res.status(400).json({ error: aud.error });
+  const optOut = (m) => (m.mailOptOut || {}).announcements;
+  const withEmail = aud.list.filter((m) => validMemberEmail(m) && !optOut(m)).length;
+  const preview = { members: aud.list.length, emails: withEmail, dailyLimit: MAIL_DAILY_LIMIT, emailOn: Alerts.emailMode() !== "none" };
+  if (b.dryRun) return res.json({ ok: true, preview });
+  if (b.confirm !== true) return res.status(400).json({ error: "Please confirm before sending" });
+  if (!aud.list.length) return res.status(400).json({ error: "Nobody matches this audience" });
+  if (Date.now() - lastAnnouncementAt < 20000) return res.status(429).json({ error: "An announcement was just sent. Wait a moment before sending another." });
+  lastAnnouncementAt = Date.now();
+  db.nextIds.announcement = db.nextIds.announcement || 1;
+  const ann = { id: db.nextIds.announcement++, createdAt: new Date().toISOString(), by: req.staff.username, byName: req.staff.name, titleEn, titleAr, bodyEn, bodyAr, audience: aud.event ? "event" : "all", eventId: aud.event ? aud.event.id : null, eventName: aud.event ? aud.event.nameEn : "", recipients: aud.list.length, emailsQueued: withEmail };
+  db.announcements.push(ann);
+  if (db.announcements.length > 200) db.announcements = db.announcements.slice(-200);
+  for (const m of aud.list) notifyMember(db, m.membershipNumber, "announcement", {}, { annId: ann.id });
+  logActivity(db, { actorType: "staff", actorId: req.staff.username, actorName: req.staff.name, action: "announcement_sent", details: `"${titleEn || titleAr}" to ${aud.list.length} member(s)${aud.event ? " of " + aud.event.nameEn : ""}; ${withEmail} email(s) queued` });
+  writeDb(db);
+  res.status(201).json({ ok: true, announcement: ann, preview });
+});
+app.get("/api/admin/announcements", requireStaffRole("admin"), (req, res) => {
+  const db = req.db;
+  const list = db.announcements.slice(-20).reverse().map((a) => {
+    const notes = db.notifications.filter((n) => n.annId === a.id);
+    const c = (s) => notes.filter((n) => n.emailStatus === s).length;
+    return { ...a, sent: c("sent"), waiting: c("pending") + c("sending"), failed: c("failed"), expired: c("expired"), read: notes.filter((n) => n.readAt).length };
+  });
+  const today = db.mailStats && db.mailStats.day === mailDay() ? db.mailStats.sent : 0;
+  res.set("Cache-Control", "no-store");
+  res.json({ list, emailOn: Alerts.emailMode() !== "none", dailyLimit: MAIL_DAILY_LIMIT, sentToday: today, queued: db.notifications.filter((n) => n.emailStatus === "pending").length });
+});
+
+// Test-only helpers (exist only when the mail driver is the in-memory test driver).
+if (process.env.ALERT_MAIL_DRIVER === "test") {
+  app.post("/api/admin/notify-test/run-reminders", requireStaffRole("admin"), (req, res) => {
+    const n = runEventReminders();
+    scheduleMemberMail(0);
+    res.json({ ok: true, reminded: n });
+  });
+  app.post("/api/admin/notify-test/set-sent", requireStaffRole("admin"), (req, res) => {
+    const db = readDb();
+    db.mailStats = { day: mailDay(), sent: Number(req.body && req.body.sent) || 0 };
+    writeDb(db);
+    scheduleMemberMail(0);
+    res.json({ ok: true, limit: MAIL_DAILY_LIMIT });
+  });
+  app.post("/api/admin/notify-test/age-notifications", requireStaffRole("admin"), (req, res) => {
+    const db = readDb();
+    const ms = Number(req.body && req.body.ms) || 0;
+    for (const n of db.notifications) if (n.emailStatus === "pending") n.createdAt = new Date(Date.parse(n.createdAt) - ms).toISOString();
+    writeDb(db);
+    scheduleMemberMail(0);
+    res.json({ ok: true });
+  });
+}
+
+// ---- committee reminders (bell in the Admin area) ----
+app.get("/api/admin/reminders", requireStaffRole(["tournament"]), (req, res) => {
+  const db = req.db;
+  const today = cairoToday();
+  const isAdmin = req.staff.role === "admin";
+  const items = [];
+  for (const ev of db.events) {
+    if (!ev.date) continue;
+    const days = MemberNotify.daysAway(ev.date, today);
+    if (days == null || days < 0 || days > 3) continue;
+    if (!isAdmin && !isEventManager(db, ev, req.staff.username)) continue;
+    const regs = db.registrations.filter((r) => r.eventId === ev.id);
+    items.push({ kind: "event", eventId: ev.id, nameEn: ev.nameEn, nameAr: ev.nameAr || ev.nameEn, date: ev.date, startTime: ev.startTime || "", days, confirmed: regs.filter((r) => !r.waitlisted).length, waiting: regs.filter((r) => r.waitlisted).length, max: ev.maxCapacity == null ? null : ev.maxCapacity });
+  }
+  items.sort((a, b) => a.days - b.days || String(a.startTime).localeCompare(String(b.startTime)));
+  const out = { events: items };
+  if (isAdmin) {
+    out.passwordRequests = (db.resetRequests || []).filter((r) => r.status === "open").length;
+    out.mailFailed = db.notifications.filter((n) => n.emailStatus === "failed" && Date.now() - Date.parse(n.createdAt) < 7 * 86400000).length;
+    out.mailQueued = db.notifications.filter((n) => n.emailStatus === "pending").length;
+    out.emailOn = Alerts.emailMode() !== "none";
+  }
+  res.set("Cache-Control", "no-store");
+  res.json(out);
 });
 
 // ---------------------------------------------------------------------------
@@ -4350,9 +4840,12 @@ function waitlistedTeamCount(db, eventId) {
 }
 function promoteTeam(db, team) {
   team.waitlisted = false;
+  const ev = db.events.find((e) => e.id === team.eventId);
+  const told = new Set();
   for (const r of teamRegistrations(db, team.id)) {
     r.waitlisted = false;
     r.whatsappConfirmedAt = null; r.whatsappReminderAt = null; r.whatsappDayOfAt = null;
+    if (ev && !told.has(r.membershipNumber)) { told.add(r.membershipNumber); notifyMember(db, r.membershipNumber, "promoted", evCtx(ev, { attendee: r.dependentName || "" })); }
   }
 }
 // After a registration left a team event: hand the captaincy on if the captain
@@ -4396,6 +4889,7 @@ function autoPromoteWaitlist(db, event) {
       if (exclusiveConflict(db, event, r.membershipNumber, r.dependentId)) continue;
       r.waitlisted = false;
       r.whatsappConfirmedAt = null; r.whatsappReminderAt = null; r.whatsappDayOfAt = null; // only confirmed from now on
+      notifyMember(db, r.membershipNumber, "promoted", evCtx(event, { attendee: r.dependentName || "" }));
       out.people.push(r);
     }
   } else {
@@ -4790,6 +5284,7 @@ app.put(
     if (teamSettings.error) return res.status(400).json({ error: teamSettings.error });
     const parentCheck = validateParentEventId(db, event, parentEventId);
     if (!parentCheck.ok) return res.status(400).json({ error: parentCheck.error });
+    const evBefore = { date: event.date, startTime: event.startTime, endTime: event.endTime, locationEn: event.locationEn, locationAr: event.locationAr };
     event.nameEn = nameEn;
     event.nameAr = nameAr || "";
     event.sport = sport || "";
@@ -4844,6 +5339,7 @@ app.put(
       action: "event_edited",
       details: `${nameEn} (${date})`,
     });
+    notifyEventChanged(db, event, evBefore);
     // More room now? Move the people waiting the longest into the free places.
     const moved = autoPromoteWaitlist(db, event);
     if (moved.people.length || moved.teams.length) {
@@ -5043,6 +5539,9 @@ app.delete("/api/events/:eventId", requireStaffRole("admin"), (req, res) => {
     });
   }
   const removedRegistrations = db.registrations.filter((r) => r.eventId === eventId).length;
+  if (!event.date || event.date >= cairoToday()) {
+    for (const [num, names] of eventPeople(db, eventId)) notifyMember(db, num, "event_cancelled", evCtx(event, { attendee: names.join("، ") }));
+  }
   db.registrations = db.registrations.filter((r) => r.eventId !== eventId);
   db.eventTeams = (db.eventTeams || []).filter((t) => t.eventId !== eventId);
   db.events = db.events.filter((e) => e.id !== eventId);
@@ -6358,6 +6857,7 @@ app.post("/api/register", requireMember, async (req, res) => {
   };
   if (joinedTeam) registration.teamId = joinedTeam.id;
   db.registrations.push(registration);
+  notifyMember(db, membershipNumber, isWaitlisted ? "waitlisted" : "registration", evCtx(event, { attendee: dependentName || "" }));
   logActivity(db, {
     actorType: "member",
     actorId: membershipNumber,
@@ -7205,6 +7705,7 @@ app.post("/api/admin/registrations/:id/promote", requireStaffRole(["tournament"]
   reg.whatsappConfirmedAt = null; reg.whatsappReminderAt = null; reg.whatsappDayOfAt = null;
   // If the capacity was raised by more than this one place, the next people in line fill the rest.
   const alsoMoved = gate.raised && promoEvent ? autoPromoteWaitlist(db, promoEvent) : { people: [], teams: [] };
+  if (promoEvent) notifyMember(db, reg.membershipNumber, "promoted", evCtx(promoEvent, { attendee: reg.dependentName || "" }));
   writeDb(db);
   res.json({ ...reg, capacityRaised: gate.raised || null, overCapacity: !!gate.over, alsoPromoted: alsoMoved.people.length });
 });
@@ -7671,6 +8172,8 @@ function renameMemberAccount(db, oldNum, newNum) {
   for (const a of db.pointAdjustments || []) if (a.membershipNumber === oldNum) a.membershipNumber = newNum;
   for (const r of db.redemptions || []) if (r.membershipNumber === oldNum) r.membershipNumber = newNum;
   for (const c of db.chatMessages || []) if (c.membershipNumber === oldNum) c.membershipNumber = newNum;
+  for (const n of db.notifications || []) if (n.to === oldNum) n.to = newNum;
+  for (const t of db.resetTokens || []) if (t.membershipNumber === oldNum) t.membershipNumber = newNum;
 }
 app.put("/api/admin/members/:membershipNumber/details", requireStaffRole("admin"), async (req, res) => {
   const oldNum = req.params.membershipNumber;
@@ -8405,6 +8908,7 @@ app.post("/api/admin/events/:eventId/invite", requireStaffRole("admin"), (req, r
     };
     if (inviteTeam) registration.teamId = inviteTeam.id;
     db.registrations.push(registration);
+    notifyMember(db, membershipNumber, registration.waitlisted ? "waitlisted" : "registration", evCtx(event, {}));
     invited.push({ membershipNumber, name: member.name, registrationId: registration.id });
   });
   if (invited.length) {
@@ -13173,5 +13677,6 @@ try { const bootDb = readDb(); if (assignMissingIds(bootDb)) { writeDb(bootDb); 
 app.listen(PORT, () => {
   console.log(`MyAhlawy points system running at http://localhost:${PORT}`);
   scheduleAlerts();
+  startMemberNotifyJobs();
   startCloudBackupScheduler();
 });

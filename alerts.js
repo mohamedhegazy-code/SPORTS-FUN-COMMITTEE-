@@ -13,7 +13,7 @@
 const nodemailer = require("nodemailer");
 
 const outbox = []; // test driver only
-const MAX_OUTBOX = 100;
+const MAX_OUTBOX = 400;
 
 const EMAIL_RE = /^[^\s@<>"']{1,64}@[^\s@<>"']{1,190}\.[A-Za-z]{2,}$/;
 const isEmail = (v) => typeof v === "string" && v.length <= 254 && EMAIL_RE.test(v.trim());
