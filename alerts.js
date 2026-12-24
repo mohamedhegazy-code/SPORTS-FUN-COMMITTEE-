@@ -157,6 +157,10 @@ function testMessages() {
   return {
     subject: "MyAhlawy: test alert",
     text: "This is a test alert from MyAhlawy. If you can read this, alerts reach you on this channel.\nهذه رسالة تجريبية من منصة أهلاوي.",
+    html:
+      `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#222">` +
+      `<p>This is a test alert from MyAhlawy. If you can read this, alerts reach you on this channel.</p>` +
+      `<p dir="rtl" style="text-align:right">هذه رسالة تجريبية من منصة أهلاوي. إذا وصلتك هذه الرسالة فإن التنبيهات تصلك عبر هذه القناة.</p></div>`,
     sms: "MyAhlawy: test alert. Alerts reach you on this number.",
   };
 }

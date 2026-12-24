@@ -4230,7 +4230,7 @@ app.post("/api/admin/alerts/test", requireStaffRole("admin"), async (req, res) =
   if (Alerts.cleanSmsNumber(me.alertPhone)) todo.push({ channel: "sms", to: Alerts.cleanSmsNumber(me.alertPhone) });
   if (!todo.length) return res.status(400).json({ error: "Save your email address or mobile number first" });
   for (const rc of todo) {
-    const r = await deliverAlert(rc, { subject: msgs.subject, text: msgs.text, html: undefined, sms: msgs.sms });
+    const r = await deliverAlert(rc, { subject: msgs.subject, text: msgs.text, html: msgs.html, sms: msgs.sms });
     out[rc.channel] = r.ok ? { ok: true } : { ok: false, error: r.error };
   }
   const db = readDb();
