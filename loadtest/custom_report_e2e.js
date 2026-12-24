@@ -47,7 +47,7 @@ async function mkEvent(nameEn, nameAr, date) {
 }
 async function signup(num, name, birthDate, extra = {}) {
   const jar = await prime(newJar());
-  const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name, password: "abc12345", phone: extra.phone || "0106" + num.replace(/\D/g, "").padStart(7, "0"), agreeTerms: true, memberType: "main", birthDate, ...extra } });
+  const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name, password: "abc12345", phone: extra.phone || "0106" + num.replace(/\D/g, "").padStart(7, "0"), agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate, ...extra } });
   if (![200, 201].includes(r.status)) throw new Error("signup failed " + JSON.stringify(r.json));
   return { jar, num, name, signup: r };
 }
@@ -266,7 +266,7 @@ const b64url = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
   const pre = await A("/api/admin/members", "POST", { membershipNumber: "CRX8", name: "CRX Preloaded", phone: "01055550000", birthDate: bd(25) });
   ok([200, 201].includes(pre.status), "admin pre-loads member with a birth date", pre.json);
   const claimer = await prime(newJar());
-  const cl = await api("/api/auth/signup", { method: "POST", jar: claimer, body: { membershipNumber: "CRX8", name: "CRX Preloaded", password: "abc12345", phone: "01055550000", agreeTerms: true, memberType: "main", birthDate: bd(40) } });
+  const cl = await api("/api/auth/signup", { method: "POST", jar: claimer, body: { membershipNumber: "CRX8", name: "CRX Preloaded", password: "abc12345", phone: "01055550000", agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: bd(40) } });
   ok([200, 201].includes(cl.status), "claims the pre-loaded profile", cl.json);
   me = await api("/api/auth/me", { jar: claimer });
   const cm = (me.json && (me.json.member || (me.json.session && me.json.session.member))) || {};

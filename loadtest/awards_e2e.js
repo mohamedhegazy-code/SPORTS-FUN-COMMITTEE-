@@ -47,7 +47,7 @@ async function mkEvent(nameEn, date, extra = {}, jar) {
 }
 async function signup(num, name, birthDate) {
   const jar = await prime(newJar());
-  const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name, password: "abc12345", phone: "0106" + num.replace(/\D/g, "").padStart(7, "0"), agreeTerms: true, memberType: "main", birthDate } });
+  const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name, password: "abc12345", phone: "0106" + num.replace(/\D/g, "").padStart(7, "0"), agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate } });
   if (![200, 201].includes(r.status)) throw new Error("signup failed " + JSON.stringify(r.json));
   return { jar, num, name };
 }
@@ -62,7 +62,7 @@ const reg = (m, eventId, extra = {}) => api("/api/register", { method: "POST", j
   ok(lg.status === 200, "admin login", lg.json);
   const signupG = async (num, name, birthDate, gender) => {
     const jar = await prime(newJar());
-    const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name, password: "abc12345", phone: "0107" + num.replace(/\D/g, "").padStart(7, "0"), agreeTerms: true, memberType: "main", birthDate, gender } });
+    const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name, password: "abc12345", phone: "0107" + num.replace(/\D/g, "").padStart(7, "0"), agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate, gender } });
     if (![200, 201].includes(r.status)) throw new Error("signup failed " + JSON.stringify(r.json));
     return { jar, num, name, member: r.json.member };
   };

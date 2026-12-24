@@ -15,7 +15,7 @@ const iso = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10
   console.log("staff create", sa.status());
   for (const [n, nm] of [["G1", "Ali Test"], ["G2", "Omar Test"]]) {
     const c = await browser.newContext(); await c.request.get(BASE + "/");
-    await c.request.post(BASE + "/api/auth/signup", { data: { membershipNumber: n, name: nm, password: "abc12345", phone: "01061234567", agreeTerms: true, memberType: "main", birthDate: "1990-01-01" }, headers: { "X-CSRF-Token": await tok(c) } });
+    await c.request.post(BASE + "/api/auth/signup", { data: { membershipNumber: n, name: nm, password: "abc12345", phone: "01061234567", agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-01-01" }, headers: { "X-CSRF-Token": await tok(c) } });
     const r = await c.request.post(BASE + "/api/register", { data: { eventId: ev.id }, headers: { "X-CSRF-Token": await tok(c) } });
     ok(r.ok(), "registered " + n);
   }

@@ -53,7 +53,7 @@ const prime = async (jar) => { await api("/", { jar }); return jar; };
   for (const nm of names) {
     const jar = await prime(newJar());
     const mn = `RT${nm}${stamp}`;
-    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: mn, name: personName(nm), password: "abc12345", phone: "0100" + String(Math.floor(Math.random() * 1e7)).padStart(7, "0"), agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: mn, name: personName(nm), password: "abc12345", phone: "0100" + String(Math.floor(Math.random() * 1e7)).padStart(7, "0"), agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
     ok(s.status === 200 || s.status === 201, "signup " + nm, s.json);
     players.push({ nm, mn, jar });
   }
@@ -208,7 +208,7 @@ const prime = async (jar) => { await api("/", { jar }); return jar; };
   const fresh = [];
   for (const nm of ["F1", "F2"]) { // never played a rated match: they must show as "New"
     const jar = await prime(newJar());
-    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: `RT${nm}${stamp}`, name: personName(nm), password: "abc12345", phone: "0100" + String(Math.floor(Math.random() * 1e7)).padStart(7, "0"), agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: `RT${nm}${stamp}`, name: personName(nm), password: "abc12345", phone: "0100" + String(Math.floor(Math.random() * 1e7)).padStart(7, "0"), agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
     ok(s.status === 200 || s.status === 201, "signup " + nm, s.json);
     fresh.push({ nm, mn: `RT${nm}${stamp}`, jar });
   }

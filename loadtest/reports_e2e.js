@@ -53,7 +53,7 @@ const bd = (years) => new Date(Date.now() - (years * 365.25 + 40) * 86400000).to
 const BDG = { under12: bd(8), "12to17": bd(14), "18to45": bd(30), "46plus": bd(60) };
 async function member(i, name, ageGroup) {
   const jar = await prime(newJar());
-  const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: `RP${i}`, name, password: "abc12345", phone: `0106${String(i).padStart(7, "0")}`, agreeTerms: true, memberType: "main", birthDate: BDG[ageGroup || "18to45"] } });
+  const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: `RP${i}`, name, password: "abc12345", phone: `0106${String(i).padStart(7, "0")}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: BDG[ageGroup || "18to45"] } });
   if (r.status !== 200 && r.status !== 201) throw new Error("signup failed " + JSON.stringify(r.json));
   const m = { jar, num: `RP${i}`, name, regs: {} };
   members.push(m);

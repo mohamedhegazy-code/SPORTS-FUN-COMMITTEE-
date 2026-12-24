@@ -38,7 +38,7 @@ const prime = async (jar) => { await api("/", { jar }); return jar; };
   // "only a legacy dependent is missing" case is covered by a seeded-db check.)
   const jar = await prime({});
   const numP = "BRQ4" + stamp;
-  const su = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: numP, name: "BRQ Parent", password: "abc12345", phone: "01022220004", agreeTerms: true, memberType: "main", birthDate: "1985-01-01" } });
+  const su = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: numP, name: "BRQ Parent", password: "abc12345", phone: "01022220004", agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1985-01-01" } });
   ok(su.status === 201, "signup parent", su.json);
 
   section("Guards");

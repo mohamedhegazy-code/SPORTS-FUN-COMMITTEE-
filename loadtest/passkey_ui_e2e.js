@@ -37,7 +37,7 @@ async function addPhone(ctx, page, { verified = true } = {}) {
   const page = await ctx.newPage(); watch(page);
   await page.goto(BASE + "/", { waitUntil: "networkidle" });
   const phone = await addPhone(ctx, page);
-  ok((await pageApi(page, "/api/auth/signup", "POST", { membershipNumber: MEM, name: "Face Id Member", password: "abc12345", phone: "0105" + String(Date.now()).slice(-7), agreeTerms: true, memberType: "main", birthDate: "1990-06-15" })).status === 201, "member signs up");
+  ok((await pageApi(page, "/api/auth/signup", "POST", { membershipNumber: MEM, name: "Face Id Member", password: "abc12345", phone: "0105" + String(Date.now()).slice(-7), agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" })).status === 201, "member signs up");
   await pageApi(page, "/api/auth/logout", "POST", {});
   await page.reload({ waitUntil: "networkidle" });
 

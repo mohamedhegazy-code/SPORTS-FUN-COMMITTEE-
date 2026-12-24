@@ -31,7 +31,7 @@ const prime = async (jar) => { await api("/", { jar }); return jar; };
   const signup = async (n) => {
     const jar = await prime({});
     const num = `WLW${n}${stamp}`;
-    const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name: `WLW Person ${n}`, password: "abc12345", phone: `0101999${String(1000 + n)}`, agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name: `WLW Person ${n}`, password: "abc12345", phone: `0101999${String(1000 + n)}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
     ok(r.status === 201, `signup ${n}`, r.json);
     return { jar, num };
   };

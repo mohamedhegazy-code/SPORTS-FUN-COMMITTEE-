@@ -42,7 +42,7 @@ const lookup = (ev, no) => api(`/api/public/me?event=${ev}&no=${no}`);
     const out = [];
     for (let i = 1; i <= n; i++) {
       const jar = await prime({}); const num = `${tag}${stamp}${i}`;
-      const su = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name: `${tag}player${i} Family${i}`, password: "abc12345", phone: `0102${String(i).padStart(3, "0")}${tag.length}77`, agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+      const su = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name: `${tag}player${i} Family${i}`, password: "abc12345", phone: `0102${String(i).padStart(3, "0")}${tag.length}77`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
       const reg = await api("/api/register", { method: "POST", jar, body: { eventId: ev } });
       const regId = (reg.json.registration && reg.json.registration.id) || reg.json.id;
       if (checkIn) await api("/api/checkin/manual", { method: "POST", jar: admin, body: { registrationId: regId } });

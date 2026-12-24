@@ -37,7 +37,7 @@ const putWa = (jar, fields) => { const f = new FormData(); f.set("titleEn", "Joi
   const anon = await prime({});
   ok((await putWa(anon, { committeePhone: "01012345678" })).status === 401, "anonymous cannot set it");
   const mem = await prime({});
-  const su = await api("/api/auth/signup", { method: "POST", jar: mem, body: { membershipNumber: "CWA1" + Date.now().toString(36), name: "CWA Member", password: "abc12345", phone: "01077770001", agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+  const su = await api("/api/auth/signup", { method: "POST", jar: mem, body: { membershipNumber: "CWA1" + Date.now().toString(36), name: "CWA Member", password: "abc12345", phone: "01077770001", agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
   ok(su.status === 201, "member signup", su.json);
   ok([401, 403].includes((await putWa(mem, { committeePhone: "01012345678" })).status), "member cannot set it");
 

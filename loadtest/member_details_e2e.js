@@ -31,7 +31,7 @@ const dayOffset = (n) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n
   const A = (p, m = "GET", b) => api(p, { method: m, jar: admin, body: b });
   const signup = async (num, name, phone) => {
     const jar = await prime({});
-    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name, password: "abc12345", phone, agreeTerms: true, memberType: "main", birthDate: "1990-01-01" } });
+    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name, password: "abc12345", phone, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-01-01" } });
     ok(s.status === 201, "signup " + num, s.json);
     return jar;
   };
@@ -128,9 +128,9 @@ const dayOffset = (n) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n
 
   section("Shared family card keeps pooling");
   const famJar = await prime({});
-  await api("/api/auth/signup", { method: "POST", jar: famJar, body: { membershipNumber: FAM, name: "Family Main", password: "abc12345", phone: "01033330010", agreeTerms: true, memberType: "main", birthDate: "1980-01-01" } });
+  await api("/api/auth/signup", { method: "POST", jar: famJar, body: { membershipNumber: FAM, name: "Family Main", password: "abc12345", phone: "01033330010", agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1980-01-01" } });
   const famJar2 = await prime({});
-  const s2 = await api("/api/auth/signup", { method: "POST", jar: famJar2, body: { membershipNumber: FAM, name: "Family Second", password: "abc12345", phone: "01033330011", agreeTerms: true, memberType: "follower", relationshipToMain: "Son", birthDate: "2010-01-01" } });
+  const s2 = await api("/api/auth/signup", { method: "POST", jar: famJar2, body: { membershipNumber: FAM, name: "Family Second", password: "abc12345", phone: "01033330011", agreeTerms: true, recoveryPin: "Secret#1x", memberType: "follower", relationshipToMain: "Son", birthDate: "2010-01-01" } });
   ok(s2.status === 201 && s2.json.assignedLoginId === FAM + "-2", "second family account", s2.json);
   r = await A(`/api/admin/members/${FAM}-2/details`, "PUT", { newMembershipNumber: "MD3NEW" + stamp });
   ok(r.status === 200, "rename second family account", r.json);

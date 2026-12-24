@@ -32,7 +32,7 @@ const cairo = (n = 0) => new Date(Date.now() + n * 86400000).toLocaleDateString(
   ok(tr.status() === 201, "real tournament for today's event", await tr.text());
   for (const n of ["UA" + stamp, "UB" + stamp]) {
     const c = await browser.newContext(); await c.request.get(BASE + "/");
-    await c.request.post(BASE + "/api/auth/signup", { data: { membershipNumber: n, name: "Real " + n, password: "abc12345", phone: "01061234567", agreeTerms: true, memberType: "main", birthDate: "1990-01-01" }, headers: { "X-CSRF-Token": await tok(c) } });
+    await c.request.post(BASE + "/api/auth/signup", { data: { membershipNumber: n, name: "Real " + n, password: "abc12345", phone: "01061234567", agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-01-01" }, headers: { "X-CSRF-Token": await tok(c) } });
     const r = await c.request.post(BASE + "/api/register", { data: { eventId: evF.id }, headers: { "X-CSRF-Token": await tok(c) } });
     ok(r.ok(), "registered " + n);
   }

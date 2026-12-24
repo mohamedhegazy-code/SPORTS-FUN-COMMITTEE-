@@ -58,7 +58,7 @@ const FAKE_CAMERA = () => {
   for (let i = 0; i < names.length; i++) {
     const jar = await prime({});
     const mem = `OUI${i}${stamp}`;
-    await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: mem, name: names[i], password: "abc12345", phone: `0100${String(2000 + i).padStart(7, "0")}`, agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: mem, name: names[i], password: "abc12345", phone: `0100${String(2000 + i).padStart(7, "0")}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
     let reg = await api("/api/register", { method: "POST", jar, body: { eventId } });
     if (reg.status === 200 && reg.json.needsWaitlistConfirmation) reg = await api("/api/register", { method: "POST", jar, body: { eventId, joinWaitlist: true } });
     ok(reg.status === 201, "register " + names[i], reg.json);

@@ -38,7 +38,7 @@ const prime = async (jar) => { await api("/", { jar }); return jar; };
   const mk = async (label, i) => {
     const jar = await prime({});
     const mem = `PK${label}${stamp}`;
-    const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: mem, name: `Passkey Person ${label}`, password: "abc12345", phone: `0105${String(i).padStart(3, "0")}${String(Date.now()).slice(-4)}`, agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: mem, name: `Passkey Person ${label}`, password: "abc12345", phone: `0105${String(i).padStart(3, "0")}${String(Date.now()).slice(-4)}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
     ok(r.status === 201, "signup " + label, r.json);
     return { jar, mem };
   };

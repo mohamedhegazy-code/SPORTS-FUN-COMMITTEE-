@@ -31,7 +31,7 @@ const prime = async (jar) => { await api("/", { jar }); return jar; };
   const stamp = Date.now().toString(36).toUpperCase();
   const admin = await prime({});
   ok((await api("/api/auth/staff-login", { method: "POST", jar: admin, body: { username: ADMIN_USER, password: ADMIN_PASS } })).status === 200, "admin login");
-  const suBody = (club, name, phone, type, extra) => Object.assign({ membershipNumber: club, name, password: "abc12345", phone, agreeTerms: true, memberType: type, birthDate: "1985-03-10" }, type === "follower" ? { relationshipToMain: "Spouse" } : {}, extra || {});
+  const suBody = (club, name, phone, type, extra) => Object.assign({ membershipNumber: club, name, password: "abc12345", phone, agreeTerms: true, recoveryPin: "Secret#1x", memberType: type, birthDate: "1985-03-10" }, type === "follower" ? { relationshipToMain: "Spouse" } : {}, extra || {});
   const signup = async (club, name, phone, type, extra) => api("/api/auth/signup", { method: "POST", jar: await prime({}), body: suBody(club, name, phone, type, extra) });
   const allIds = async () => (await api("/api/admin/members", { jar: admin })).json.map((m) => m.membershipNumber);
   const PH = "01011" + String(Date.now()).slice(-6); // shared family number

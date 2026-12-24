@@ -32,7 +32,7 @@ async function pageApi(page, path, method, body) {
   const sctx = await browser.newContext();
   const sp = await sctx.newPage(); watch(sp);
   await sp.goto(BASE + "/", { waitUntil: "networkidle" });
-  const su = (club, name, type) => pageApi(sp, "/api/auth/signup", "POST", Object.assign({ membershipNumber: club, name, password: "abc12345", phone: PH, agreeTerms: true, memberType: type, birthDate: "1985-03-10" }, type === "follower" ? { relationshipToMain: "Spouse" } : {}));
+  const su = (club, name, type) => pageApi(sp, "/api/auth/signup", "POST", Object.assign({ membershipNumber: club, name, password: "abc12345", phone: PH, agreeTerms: true, recoveryPin: "Secret#1x", memberType: type, birthDate: "1985-03-10" }, type === "follower" ? { relationshipToMain: "Spouse" } : {}));
   ok((await su(H, "Ahmed Hassan Ali", "main")).status === 201, "seed main");
   await sp.evaluate(() => fetch("/api/auth/logout", { method: "POST", credentials: "include", headers: { "X-CSRF-Token": (document.cookie.match(/csrfToken=([^;]+)/) || [])[1] || "" } }));
   ok((await su(H, "Sara Mostafa Ahmed", "follower")).status === 201, "seed follower");
@@ -135,6 +135,7 @@ async function pageApi(page, path, method, body) {
   await page.click("#su-type-main");
   await page.fill("#su-name", "ahmed ali hassan");
   await page.fill("#su-password", "abc12345");
+  await page.fill("#su-claimcode", "Secret#1x");
   await page.fill("#su-phone", "01234567890");
   await page.fill("#su-birthdate", "1985-03-10");
   await page.check("#su-agree-terms");
@@ -178,7 +179,7 @@ async function pageApi(page, path, method, body) {
   ok((await pageApi(ap, "/api/auth/staff-login", "POST", { username: ADMIN_USER, password: ADMIN_PASS })).status === 200, "admin login");
   await ap.reload({ waitUntil: "networkidle" });
   await ap.click('.tab-btn[data-view="admin"]');
-  await ap.click('.admin-tab[data-admin-tab="members"]');
+  await ap.click('.admin-tab[data-admin-tab="alerts"]');
   await ap.waitForSelector("#rr-list .rr-row");
   ok((await ap.locator("#rr-count").textContent()).trim() === "1", "badge shows one waiting request");
   const row = await ap.locator("#rr-list .rr-row").first().textContent();
@@ -199,7 +200,7 @@ async function pageApi(page, path, method, body) {
   await page.locator("#fp-accounts .fp-account").nth(0).click();
   await page.waitForFunction(() => /Request sent/i.test(document.getElementById("fp-phone-msg").textContent));
   await ap.click('.admin-tab[data-admin-tab="events"]');
-  await ap.click('.admin-tab[data-admin-tab="members"]');
+  await ap.click('.admin-tab[data-admin-tab="alerts"]');
   await ap.evaluate(() => loadResetRequests());
   await ap.waitForSelector("#rr-list .rr-send");
   await ap.click("#rr-list .rr-send");

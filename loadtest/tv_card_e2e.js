@@ -38,7 +38,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const players = [];
   for (let i = 1; i <= 8; i++) {
     const jar = await prime({}); const num = `TV${stamp}${i}`;
-    await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name: `Tvplayer${i} Family${i}`, password: "abc12345", phone: `0102${String(i).padStart(7, "0")}`, agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name: `Tvplayer${i} Family${i}`, password: "abc12345", phone: `0102${String(i).padStart(7, "0")}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
     const reg = await api("/api/register", { method: "POST", jar, body: { eventId: ev } });
     const regId = (reg.json.registration && reg.json.registration.id) || reg.json.id;
     await api("/api/checkin/manual", { method: "POST", jar: admin, body: { registrationId: regId } });
@@ -117,7 +117,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const p2 = [];
   for (let i = 1; i <= 8; i++) {
     const jar = await prime({});
-    await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: `TL${stamp}${i}`, name: `Live${i} Player${i}`, password: "abc12345", phone: `0103${String(i).padStart(7, "0")}`, agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: `TL${stamp}${i}`, name: `Live${i} Player${i}`, password: "abc12345", phone: `0103${String(i).padStart(7, "0")}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
     const reg = await api("/api/register", { method: "POST", jar, body: { eventId: ev2 } });
     const regId = (reg.json.registration && reg.json.registration.id) || reg.json.id;
     await api("/api/checkin/manual", { method: "POST", jar: admin, body: { registrationId: regId } });

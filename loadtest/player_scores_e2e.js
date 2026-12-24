@@ -32,7 +32,7 @@ const cairoToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Afr
   const players = {}; // name -> {jar, num}
   const mkPlayer = async (tag, i) => {
     const jar = await prime({}); const num = `PS${stamp}${tag}${i}`; const name = `PS ${tag}${i} ${stamp}`;
-    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name, password: "abc12345", phone: `0100${String(i).padStart(7, "0")}`, agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name, password: "abc12345", phone: `0100${String(i).padStart(7, "0")}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
     ok(s.status === 200 || s.status === 201, "signup " + name, s.json);
     players[name] = { jar, num, name };
     return players[name];

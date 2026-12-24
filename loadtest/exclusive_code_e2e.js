@@ -47,7 +47,7 @@ async function main() {
   }
   async function signup(tag) {
     const jar = await prime();
-    const res = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: `XC${RUN}${tag}`, name: `Exclusive ${tag}`, password: "abc12345", phone: `0120${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`, agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    const res = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: `XC${RUN}${tag}`, name: `Exclusive ${tag}`, password: "abc12345", phone: `0120${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
     ok(res.status === 201, `signup ${tag}`, res.json);
     return { jar, mn: `XC${RUN}${tag}` };
   }

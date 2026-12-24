@@ -49,7 +49,7 @@ const withYear = (iso, y) => `${y}-${iso.slice(5)}`;
   await add("BDX5", "BDX No Birthdate", "", "01011110005");
   // a family member with a birthday tomorrow (inherits the parent's phone)
   const jar = await prime(newJar());
-  const su = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: "BDX6", name: "BDX Parent", password: "abc12345", phone: "01011110006", agreeTerms: true, memberType: "main", birthDate: "1980-01-01" } });
+  const su = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: "BDX6", name: "BDX Parent", password: "abc12345", phone: "01011110006", agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1980-01-01" } });
   ok([200, 201].includes(su.status), "signup parent", su.json);
   const dep = await api("/api/me/dependents", { method: "POST", jar, body: { name: "BDX Kid", relationship: "Son", birthDate: withYear(shift(today, 1), Y - 9) } });
   ok([200, 201].includes(dep.status), "add dependent", dep.json);

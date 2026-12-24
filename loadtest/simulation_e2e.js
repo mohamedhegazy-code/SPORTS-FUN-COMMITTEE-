@@ -51,7 +51,7 @@ const cairoToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Afr
   for (let i = 1; i <= 6; i++) {
     const jar = await prime({});
     const num = `SM${stamp}${i}`;
-    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name: `Real Player ${i}`, password: "abc12345", phone: `0100${String(i).padStart(7, "0")}`, agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name: `Real Player ${i}`, password: "abc12345", phone: `0100${String(i).padStart(7, "0")}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
     ok(s.status === 200 || s.status === 201, "signup " + i, s.json);
     const r = await api("/api/register", { method: "POST", jar, body: { eventId: evFuture } });
     ok(r.status === 200 || r.status === 201, "register " + i, r.json);

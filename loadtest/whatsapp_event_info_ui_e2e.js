@@ -48,7 +48,7 @@ const COMMUNITY = "https://chat.whatsapp.com/IiF2wsmyiwuEUKMga84dnN";
   ok(lp && lp.whatsapp && lp.whatsapp.link === COMMUNITY, "community link is in the Landing Page WhatsApp settings", lp && lp.whatsapp);
   // one registered member with a phone on every event
   const mjar = await prime({}); const num = `WA${stamp}`;
-  await api("/api/auth/signup", { method: "POST", jar: mjar, body: { membershipNumber: num, name: "Sara Ahmed", password: "abc12345", phone: "01012345678", agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+  await api("/api/auth/signup", { method: "POST", jar: mjar, body: { membershipNumber: num, name: "Sara Ahmed", password: "abc12345", phone: "01012345678", agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
   for (const ev of [evFull2, evToday, evBare, evFar]) { const r = await api("/api/register", { method: "POST", jar: mjar, body: { eventId: ev } }); ok(r.status === 200 || r.status === 201, "register on " + ev, r.json); }
 
   const browser = await chromium.launch();

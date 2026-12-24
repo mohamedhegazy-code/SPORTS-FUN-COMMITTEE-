@@ -29,7 +29,7 @@ async function pageApi(page, path, method, body) {
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
   await page.goto(BASE + "/", { waitUntil: "networkidle" });
-  const su = (club, name, phone, type, password) => pageApi(page, "/api/auth/signup", "POST", Object.assign({ membershipNumber: club, name, password, phone, agreeTerms: true, memberType: type, birthDate: "1988-02-02" }, type === "follower" ? { relationshipToMain: "Spouse" } : {}));
+  const su = (club, name, phone, type, password) => pageApi(page, "/api/auth/signup", "POST", Object.assign({ membershipNumber: club, name, password, phone, agreeTerms: true, recoveryPin: "Secret#1x", memberType: type, birthDate: "1988-02-02" }, type === "follower" ? { relationshipToMain: "Spouse" } : {}));
   ok((await su(H1, "Solo Mobile Member", PH1, "main", "abc12345")).status === 201, "solo member");
   await pageApi(page, "/api/auth/logout", "POST", {});
   ok((await su(H2, "Household Head Person", PH2, "main", "headpass1")).status === 201, "household main");

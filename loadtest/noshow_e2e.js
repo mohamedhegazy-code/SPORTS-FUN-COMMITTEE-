@@ -49,7 +49,7 @@ const LONG = "Medical emergency - the member's father was taken to hospital; the
   const signup = async (i, label) => {
     const jar = await prime({});
     const mem = `NSH${label}${stamp}`;
-    const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: mem, name: `NoShow ${label}`, password: "abc12345", phone: `0102${String(3000 + i).padStart(7, "0")}`, agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: mem, name: `NoShow ${label}`, password: "abc12345", phone: `0102${String(3000 + i).padStart(7, "0")}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
     ok(r.status === 201, "signup " + label, r.json);
     return { jar, mem, label };
   };

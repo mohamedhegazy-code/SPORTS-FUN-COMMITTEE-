@@ -54,7 +54,7 @@ const withYear = (iso, y) => `${y}-${iso.slice(5)}`;
   await add("BV5", "Gone Member", withYear(today, Y - 40), "01011110005");
   await add("BV7", "Single", withYear(today, Y - 33), "01011110007");                    // one-word name
   const jar = await prime(newJar());
-  await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: "BV6", name: "Parent Person", password: "abc12345", phone: "01011110006", agreeTerms: true, memberType: "main", birthDate: "1980-01-01" } });
+  await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: "BV6", name: "Parent Person", password: "abc12345", phone: "01011110006", agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1980-01-01" } });
   const dep = await api("/api/me/dependents", { method: "POST", jar, body: { name: "Little Kid Family Name", relationship: "Son", birthDate: withYear(today, Y - 9) } });
   ok([200, 201].includes(dep.status), "add child", dep.json);
   const depId = ((dep.json.dependents || []).slice(-1)[0] || dep.json.dependent || {}).id;

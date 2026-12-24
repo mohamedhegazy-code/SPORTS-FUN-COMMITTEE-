@@ -167,7 +167,7 @@ async function timePhase(name, fn) {
           memberType: "main",
           birthDate: "1990-06-15",
           phone: `01${String(100000000 + i).padStart(9, "0")}`,
-          agreeTerms: true,
+          agreeTerms: true, recoveryPin: "Secret#1x",
         },
       });
       if (r.status !== 201) {

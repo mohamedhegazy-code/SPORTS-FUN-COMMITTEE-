@@ -51,7 +51,7 @@ const dayOffset = (n) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n
   for (let i = 1; i <= 7; i++) {
     const jar = await prime({});
     const num = `MG${i}${stamp}`;
-    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name: `Merge Person ${i}`, password: "abc12345", phone: `0101777${String(1000 + i)}`, agreeTerms: true, memberType: "main", birthDate: "1990-01-01" } });
+    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name: `Merge Person ${i}`, password: "abc12345", phone: `0101777${String(1000 + i)}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-01-01" } });
     ok(s.status === 201, `signup ${i}`, s.json);
     people.push({ jar, num });
   }

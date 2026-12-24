@@ -42,7 +42,7 @@ async function pool(items, size, fn) { const out = []; let i = 0; await Promise.
   const players = [];
   await pool(Array.from({ length: 64 }, (_, i) => i), 8, async (i) => {
     const jar = await prime({}); const name = `CC ${stamp} P${String(i + 1).padStart(2, "0")}`;
-    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: `CC${stamp}${i}`, name, password: "abc12345", phone: `0101${String(i).padStart(7, "0")}`, agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: `CC${stamp}${i}`, name, password: "abc12345", phone: `0101${String(i).padStart(7, "0")}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
     ok(s.status === 200 || s.status === 201, "signup " + name, s.json);
     players[i] = { jar, name };
   });

@@ -101,7 +101,7 @@ async function main() {
     const res = await api("/api/auth/signup", {
       method: "POST",
       jar,
-      body: { membershipNumber: `E2E${num}`, name: `E2E Player ${num}`, password: "abc12345", phone: `0100${String(num).padStart(7, "0")}`, agreeTerms: true, memberType: "main", birthDate: "1990-06-15" },
+      body: { membershipNumber: `E2E${num}`, name: `E2E Player ${num}`, password: "abc12345", phone: `0100${String(num).padStart(7, "0")}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" },
     });
     return { jar, res };
   }

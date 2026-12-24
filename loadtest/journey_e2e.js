@@ -53,7 +53,7 @@ const dayOffset = (n) => new Date(Date.now() + n * 86400000).toISOString().slice
   for (let i = 0; i < 4; i++) {
     const jar = await prime({});
     const mem = `JNY${i}${stamp}`;
-    const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: mem, name: `Journey Player ${i + 1}`, password: "abc12345", phone: `0101${String(2000 + i).padStart(7, "0")}`, agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: mem, name: `Journey Player ${i + 1}`, password: "abc12345", phone: `0101${String(2000 + i).padStart(7, "0")}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
     ok(r.status === 201, "signup " + i, r.json);
     players.push({ jar, mem, name: `Journey Player ${i + 1}` });
   }

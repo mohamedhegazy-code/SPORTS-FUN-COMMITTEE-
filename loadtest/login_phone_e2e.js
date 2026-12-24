@@ -32,7 +32,7 @@ const prime = async (jar) => { await api("/", { jar }); return jar; };
   const tail = String(Date.now()).slice(-6);
   const admin = await prime({});
   ok((await api("/api/auth/staff-login", { method: "POST", jar: admin, body: { username: ADMIN_USER, password: ADMIN_PASS } })).status === 200, "admin login");
-  const signup = async (club, name, phone, type, password) => api("/api/auth/signup", { method: "POST", jar: await prime({}), body: Object.assign({ membershipNumber: club, name, password: password || "abc12345", phone, agreeTerms: true, memberType: type, birthDate: "1985-03-10" }, type === "follower" ? { relationshipToMain: "Spouse" } : {}) });
+  const signup = async (club, name, phone, type, password) => api("/api/auth/signup", { method: "POST", jar: await prime({}), body: Object.assign({ membershipNumber: club, name, password: password || "abc12345", phone, agreeTerms: true, recoveryPin: "Secret#1x", memberType: type, birthDate: "1985-03-10" }, type === "follower" ? { relationshipToMain: "Spouse" } : {}) });
   const login = async (user, password, loginId) => { const jar = await prime({}); const r = await api("/api/auth/login", { method: "POST", jar, body: loginId ? { membershipNumber: user, password, loginId } : { membershipNumber: user, password } }); r.jar = jar; return r; };
   const me = async (jar) => api("/api/me/passkeys", { jar });
 

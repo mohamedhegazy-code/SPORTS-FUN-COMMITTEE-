@@ -55,7 +55,7 @@ const stamp = Date.now().toString(36);
   const members = [];
   for (let i = 1; i <= 8; i++) {
     const jar = await prime({});
-    const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: `CR${stamp}${i}`, name: `CheckinRun ${i}`, password: "abc12345", phone: `0100${String(i).padStart(7, "0")}`, agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: `CR${stamp}${i}`, name: `CheckinRun ${i}`, password: "abc12345", phone: `0100${String(i).padStart(7, "0")}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
     ok(r.status === 200 || r.status === 201, "signup " + i, r.json);
     members.push(jar);
   }

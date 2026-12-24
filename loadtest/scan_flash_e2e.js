@@ -73,7 +73,7 @@ const FAKE_DETECTOR = () => {
   const names = ["Scan Aly", "Scan Basma", "Scan Chris", "Scan Dina"];
   for (let i = 0; i < 4; i++) {
     const jar = await prime({});
-    await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: `SF${stamp}${i}`, name: names[i], password: "abc12345", phone: `0100${String(i + 1).padStart(7, "0")}`, agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: `SF${stamp}${i}`, name: names[i], password: "abc12345", phone: `0100${String(i + 1).padStart(7, "0")}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
     const r = await api("/api/register", { method: "POST", jar, body: { eventId } });
     ok(r.status === 200 || r.status === 201, "register " + names[i], r.json);
   }

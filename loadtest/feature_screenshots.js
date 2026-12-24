@@ -140,7 +140,7 @@ const cairoToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Afr
   const players = {};
   const mkPlayer = async (tag, i) => {
     const jar = await prime({}); const num = `SH${stamp}${tag}${i}`; const name = `Player ${tag}${i}`;
-    await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name, password: "abc12345", phone: `0102${String(i + tag.charCodeAt(0)).padStart(7, "0")}`, agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name, password: "abc12345", phone: `0102${String(i + tag.charCodeAt(0)).padStart(7, "0")}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
     return { jar, name };
   };
   const reg = async (p, ev) => { await api("/api/register", { method: "POST", jar: p.jar, body: { eventId: ev } }); };

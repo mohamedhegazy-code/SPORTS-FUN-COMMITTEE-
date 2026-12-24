@@ -47,7 +47,7 @@ const isoDaysFromNow = (n) => { const d = new Date(); d.setUTCDate(d.getUTCDate(
   const signup = async (n, birth) => {
     const jar = await prime({});
     const num = `PT${n}${stamp}`;
-    const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name: `Partner Person ${n}`, password: "abc12345", phone: `0101888${String(1000 + n)}`, agreeTerms: true, memberType: "main", birthDate: birth } });
+    const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: num, name: `Partner Person ${n}`, password: "abc12345", phone: `0101888${String(1000 + n)}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: birth } });
     ok(r.status === 201, `signup ${n}`, r.json);
     return { jar, num };
   };

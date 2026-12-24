@@ -614,7 +614,7 @@ async function scenarioLeague() {
     const mn = `LT1K-${RUN_ID}-${String(i).padStart(5, "0")}`;
     const r = await api("/api/auth/signup", {
       method: "POST", jar,
-      body: { membershipNumber: mn, name: `Player ${i}`, password: "TestPass123!", memberType: "main", birthDate: "1990-06-15", phone: `010${String(1000000 + i).padStart(8, "0")}`, agreeTerms: true },
+      body: { membershipNumber: mn, name: `Player ${i}`, password: "TestPass123!", memberType: "main", birthDate: "1990-06-15", phone: `010${String(1000000 + i).padStart(8, "0")}`, agreeTerms: true, recoveryPin: "Secret#1x" },
     });
     if (r.status !== 201) { signupFail++; if (signupFail <= 3) console.log("  signup problem:", r.status, JSON.stringify(r.json).slice(0, 200)); return; }
     const m = { mn, jar };

@@ -42,7 +42,7 @@ const png = (seed) => Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d494844
   for (let i = 1; i <= 8; i++) {
     const jar = await prime({});
     const name = i === 1 ? "أحمد سمير " + stamp : `Backup Player ${i} ${stamp}`;
-    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: `BK${stamp}${i}`, name, password: "abc12345", phone: `0102${String(i).padStart(7, "0")}`, agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: `BK${stamp}${i}`, name, password: "abc12345", phone: `0102${String(i).padStart(7, "0")}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
     ok(s.status === 200 || s.status === 201, "signup " + i, s.json);
     players.push({ jar, name, num: `BK${stamp}${i}` });
   }
@@ -92,7 +92,7 @@ const png = (seed) => Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d494844
 
   section("Change the platform after the backup (delete event, delete files, add a member, change a setting)");
   const lateJar = await prime({});
-  const late = await api("/api/auth/signup", { method: "POST", jar: lateJar, body: { membershipNumber: `LATE${stamp}`, name: "Late Member " + stamp, password: "abc12345", phone: "01099999999", agreeTerms: true, memberType: "main", birthDate: "1991-01-01" } });
+  const late = await api("/api/auth/signup", { method: "POST", jar: lateJar, body: { membershipNumber: `LATE${stamp}`, name: "Late Member " + stamp, password: "abc12345", phone: "01099999999", agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1991-01-01" } });
   ok(late.status === 200 || late.status === 201, "a new member signs up after the backup");
   const del = await api(`/api/events/${ev}`, { method: "DELETE", jar: admin });
   ok(del.status === 200, "event deleted", del.json);

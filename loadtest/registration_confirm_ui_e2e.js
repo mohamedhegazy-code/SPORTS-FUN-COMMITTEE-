@@ -24,7 +24,7 @@ const iso = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10
   const mkMember = async (ctx, num, name) => {
     const q = ctx.request; await q.get(BASE + "/");
     const tok = async () => { const c = (await ctx.cookies()).find((c) => c.name === "csrfToken"); return c ? c.value : ""; };
-    const s = await q.post(BASE + "/api/auth/signup", { data: { membershipNumber: num, name, password: "abc12345", phone: "01061234567", agreeTerms: true, memberType: "main", birthDate: "1990-01-01" }, headers: { "X-CSRF-Token": await tok() } });
+    const s = await q.post(BASE + "/api/auth/signup", { data: { membershipNumber: num, name, password: "abc12345", phone: "01061234567", agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-01-01" }, headers: { "X-CSRF-Token": await tok() } });
     if (!s.ok()) console.log("signup fail", await s.text());
     return tok;
   };

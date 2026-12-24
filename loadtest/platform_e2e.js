@@ -143,7 +143,7 @@ async function signupMember(prefix, extra) {
       name: `Platform Player ${num}`,
       password: "abc12345",
       phone: `01${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`,
-      agreeTerms: true,
+      agreeTerms: true, recoveryPin: "Secret#1x",
       memberType: "main",
       birthDate: "1990-06-15",
       ...extra,
@@ -194,7 +194,7 @@ async function main() {
   section("1. Auth: signup validation");
   // =========================================================================
   {
-    const base = { name: "Validator", password: "abc12345", phone: "01012345678", agreeTerms: true, memberType: "main", birthDate: "1990-06-15" };
+    const base = { name: "Validator", password: "abc12345", phone: "01012345678", agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" };
     const jar1 = await primeCsrf(newJar());
     const dupNum = `DUP${Date.now()}`;
     const first = await api("/api/auth/signup", { method: "POST", jar: jar1, body: { ...base, membershipNumber: dupNum } });
@@ -357,7 +357,7 @@ async function main() {
 
     const noPinSet = await signupMember("NOPIN");
     const noPinAttempt = await api("/api/auth/forgot-password", { method: "POST", jar: await primeCsrf(newJar()), body: { membershipNumber: noPinSet.membershipNumber, pin: "anything", newPassword: "x123456" } });
-    ok(noPinAttempt.status === 400, "forgot-password: account with no PIN set -> 400", noPinAttempt.json);
+    ok(noPinAttempt.status === 401 || noPinAttempt.status === 400, "forgot-password: a wrong secret code is refused (every member has one now)", noPinAttempt.json);
 
     // staff recovery pin + staff-forgot-password
     const staffPinSet = await api("/api/staff/recovery-pin", { method: "POST", jar: staffStaff, body: { password: "Staffpass#1x", pin: "556677" } });
@@ -1049,7 +1049,7 @@ async function main() {
     // ---- date of birth: signup, profile, dependents, admin editor, file matching ----
     {
       const jarA = await primeCsrf(newJar());
-      const baseA = { name: "Age Tester", password: "abc12345", phone: "01012345600", agreeTerms: true, memberType: "main" };
+      const baseA = { name: "Age Tester", password: "abc12345", phone: "01012345600", agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main" };
       const noBirth = await api("/api/auth/signup", { method: "POST", jar: jarA, body: { ...baseA, membershipNumber: `NOAGE${Date.now()}` } });
       ok(noBirth.status === 400 && /date of birth/i.test((noBirth.json || {}).error || ""), "signup without date of birth -> 400", noBirth.json);
       const oldStyle = await api("/api/auth/signup", { method: "POST", jar: jarA, body: { ...baseA, membershipNumber: `OLDAGE${Date.now()}`, ageGroup: "46plus" } });
@@ -1267,7 +1267,7 @@ async function main() {
     ok(xssChat.status === 201 && xssChat.json.text === xssPayload, "XSS payload in chat message is stored verbatim as JSON data (not executed server-side)", xssChat.json);
 
     // oversized body
-    const hugeBody = { membershipNumber: "HUGE", name: "x".repeat(15 * 1024 * 1024), password: "abc12345", phone: "0100000000", agreeTerms: true, memberType: "main" };
+    const hugeBody = { membershipNumber: "HUGE", name: "x".repeat(15 * 1024 * 1024), password: "abc12345", phone: "0100000000", agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main" };
     const hugeRes = await fetch(BASE + "/api/auth/signup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(hugeBody) });
     note5xx("oversized signup body", hugeRes.status, "/api/auth/signup");
     ok(hugeRes.status === 413 || hugeRes.status === 400 || hugeRes.status === 403, "oversized (15MB) request body is rejected, not crashing the server", hugeRes.status);

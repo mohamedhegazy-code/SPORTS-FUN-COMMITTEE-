@@ -52,7 +52,7 @@ const dayOffset = (n) => new Date(Date.now() + n * 86400000).toISOString().slice
   for (let i = 0; i < 5; i++) {
     const jar = await prime({});
     const mem = `OFS${i}${stamp}`;
-    const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: mem, name: `Offline Person ${i}`, password: "abc12345", phone: `0100${String(1000 + i).padStart(7, "0")}`, agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    const r = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: mem, name: `Offline Person ${i}`, password: "abc12345", phone: `0100${String(1000 + i).padStart(7, "0")}`, agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } });
     ok(r.status === 201, "signup " + i, r.json);
     let reg = await api("/api/register", { method: "POST", jar, body: { eventId: evToday } });
     if (reg.status === 200 && reg.json.needsWaitlistConfirmation) reg = await api("/api/register", { method: "POST", jar, body: { eventId: evToday, joinWaitlist: true } });
@@ -60,7 +60,7 @@ const dayOffset = (n) => new Date(Date.now() + n * 86400000).toISOString().slice
     people.push({ jar, mem, regId: reg.json.registration.id, name: `Offline Person ${i}`, waitlisted: !!reg.json.waitlisted });
   }
   const jarP = await prime({});
-  const pastReg = (await api("/api/auth/signup", { method: "POST", jar: jarP, body: { membershipNumber: `OFP${stamp}`, name: "Past Person", password: "abc12345", phone: "01001119999", agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } }));
+  const pastReg = (await api("/api/auth/signup", { method: "POST", jar: jarP, body: { membershipNumber: `OFP${stamp}`, name: "Past Person", password: "abc12345", phone: "01001119999", agreeTerms: true, recoveryPin: "Secret#1x", memberType: "main", birthDate: "1990-06-15" } }));
   ok(pastReg.status === 201, "signup past");
   const pr = await api("/api/register", { method: "POST", jar: jarP, body: { eventId: evFar } });
   ok(pr.status === 201, "register far event", pr.json);
