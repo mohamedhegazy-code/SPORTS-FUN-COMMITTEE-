@@ -19,6 +19,7 @@ const XLSX = require("xlsx");
 const helmet = require("helmet");
 const Swiss = require("./swiss");
 const NoShow = require("./noshow");
+const Rating = require("./rating");
 const { renderSwissPrint } = require("./swiss_print");
 const { renderSchedulePrint } = require("./schedule_print");
 const backupLib = require("./backup");
@@ -247,7 +248,7 @@ app.use((req, res, next) => {
 // Simulation requests reuse the real tournament handlers: /api/sim/:simId/admin/tournaments/:eventId/...
 // is rewritten to /api/admin/tournaments/:eventId/... and flagged, so requireStaffRole can swap in
 // the simulation's private data. Only the listed tournament sub-routes can be reached this way.
-const SIM_REWRITE_RE = /^\/api\/sim\/(\d+)\/admin\/tournaments\/(\d+)((?:\/(?:teams|seed-order|schedule|generate|reseed|casual-status|group-result|attendance|generate-knockout|knockout-result|match-scorers|awards|award-points|import-teams|categories|swiss\/(?:next-round|undo-round|result|swap|withdraw|info|settings)))?)(\?.*)?$/;
+const SIM_REWRITE_RE = /^\/api\/sim\/(\d+)\/admin\/tournaments\/(\d+)((?:\/(?:teams|seed-order|seeding|seed-by-rating|schedule|generate|reseed|casual-status|group-result|attendance|generate-knockout|knockout-result|match-scorers|awards|award-points|import-teams|categories|swiss\/(?:next-round|undo-round|result|swap|withdraw|info|settings)))?)(\?.*)?$/;
 app.use((req, res, next) => {
   if (req.url.startsWith("/api/sim/")) {
     const m = SIM_REWRITE_RE.exec(req.url);
@@ -4650,6 +4651,7 @@ function journeyDeps() {
 app.get("/api/me/journey", requireMember, (req, res) => {
   const out = Journey.journeyFor(req.db, req.member, journeyDeps());
   out.attendance = NoShow.attendanceFor(req.db, req.member, noShowDeps());
+  out.ratings = Rating.ratingsForMember(req.db, req.member, journeyDeps());
   res.json(out);
 });
 app.post("/api/me/champions-visibility", requireMember, (req, res) => {
@@ -8405,7 +8407,9 @@ function assignRoundNumbers(group) {
 
 function buildGroups(t, orderedEntrantIds, numGroups) {
   const groups = Array.from({ length: numGroups }, () => ({ entrantIds: [], matches: [] }));
-  orderedEntrantIds.forEach((id, i) => groups[i % numGroups].entrantIds.push(id));
+  // Plain deal (default): seeds 1..G go to groups A..G, then again A..G - so group A is always the strongest.
+  // Snake draw (t.snakeDraw, set by "Seed by rating"): 1..G, then G..1, ... - every group gets the same mix.
+  orderedEntrantIds.forEach((id, i) => groups[t.snakeDraw ? Rating.snakeIndex(i, numGroups) : i % numGroups].entrantIds.push(id));
   for (const g of groups) {
     for (let i = 0; i < g.entrantIds.length; i++) {
       for (let j = i + 1; j < g.entrantIds.length; j++) {
@@ -8887,6 +8891,7 @@ function serializeTournament(db, t, forPublic) {
     teams: t.teams,
     entrants,
     seedOrder: t.seedOrder,
+    snakeDraw: !!t.snakeDraw,
     groups,
     knockout,
     // Swiss tournaments store a full ranking of every player; only the prize
@@ -10042,6 +10047,50 @@ app.put("/api/admin/tournaments/:eventId/seed-order", requireStaffRole(["tournam
   t.seedOrder = order;
   writeDb(db);
   res.json({ tournament: serializeTournament(db, t) });
+});
+
+// ---- ratings + rating-based seeding (see rating.js) -----------------------------------------
+// GET  .../seeding         every entrant's rating, plus a preview of the draw the CURRENT seed order gives
+// POST .../seed-by-rating  puts the strongest first (ties broken by a fixed hash, not by who registered first)
+//                          and switches group draws to a snake deal. Only before the draw is made.
+function seedingView(db, t) {
+  const ev = db.events.find((e) => e.id === t.eventId);
+  const entrants = reconcileSeedOrder(db, t);
+  const table = Rating.computeRatings(db, journeyDeps());
+  const regs = Rating.regMap(db);
+  const info = new Map(entrants.map((e) => [e.id, Rating.entrantStrength(regs, ev, e, table)]));
+  const labelById = new Map(entrants.map((e) => [e.id, e.label]));
+  const labelOf = (id) => labelById.get(id) || id;
+  return {
+    sport: ev ? String(ev.sport || "").trim() : "",
+    snakeDraw: !!t.snakeDraw,
+    ratings: Object.fromEntries([...info].map(([id, v]) => [id, v])),
+    preview: t.seedOrder.length >= 2 ? Rating.seedingPreview(t, t.seedOrder, info, labelOf) : null,
+    params: { start: Rating.START, scale: Rating.SCALE, kNew: Rating.K_NEW, kMid: Rating.K_MID, kSettled: Rating.K_SETTLED, newUntil: Rating.NEW_UNTIL, midUntil: Rating.MID_UNTIL },
+  };
+}
+app.get("/api/admin/tournaments/:eventId/seeding", requireStaffRole(["tournament"]), requireTournamentDayAccess, (req, res) => {
+  const db = req.db;
+  const t = findTournament(db, Number(req.params.eventId));
+  if (!t) return res.status(404).json({ error: "No tournament for this event" });
+  if (t.format === "casual") return res.status(400).json({ error: "Fun sessions don't use seeding" });
+  res.json(seedingView(db, t));
+});
+app.post("/api/admin/tournaments/:eventId/seed-by-rating", requireStaffRole(["tournament"]), requireTournamentDayAccess, (req, res) => {
+  const db = req.db;
+  const t = findTournament(db, Number(req.params.eventId));
+  if (!t) return res.status(404).json({ error: "No tournament for this event" });
+  if (t.format === "casual") return res.status(400).json({ error: "Fun sessions don't use seeding" });
+  if (tournamentIsGenerated(t)) return res.status(400).json({ error: "The draw is already made - use Reseed first if nothing has been played yet" });
+  const entrants = reconcileSeedOrder(db, t);
+  if (entrants.length < 2) return res.status(400).json({ error: "Need at least 2 entrants to seed" });
+  const ev = db.events.find((e) => e.id === t.eventId);
+  const table = Rating.computeRatings(db, journeyDeps());
+  t.seedOrder = Rating.seedByRating(db, t, ev, entrants, table).order;
+  t.snakeDraw = true;
+  logActivity(db, { actorType: "staff", actorId: req.staff.username, actorName: req.staff.name || req.staff.username, action: "tournament.seed_by_rating", details: `Event ${t.eventId}: ${entrants.length} entrants seeded by rating` });
+  writeDb(db);
+  res.json({ tournament: serializeTournament(db, t), seeding: seedingView(db, t) });
 });
 
 // Sets or changes courts/matchMinutes/startTime/breakMinutes, at any point
