@@ -1,8 +1,11 @@
 "use strict";
 // Committee alerts by email and SMS. Pure helpers + the two "drivers" that actually deliver.
 //
-// Email: SMTP through nodemailer. Configure with Railway variables SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS and
-//        MAIL_FROM (works with a Gmail "app password"). Nothing secret is ever stored in the database.
+// Email: two ways, both configured only with Railway variables (nothing secret is ever stored in the database).
+//   1) HTTPS email service (use this on Railway Free/Trial/Hobby, which block SMTP): MAIL_API_KEY, optional
+//      MAIL_API_PROVIDER = brevo (default) | resend, and MAIL_FROM ("Name <address>" or just the address).
+//   2) SMTP through nodemailer: SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS and MAIL_FROM (needs a Railway Pro plan).
+//   When MAIL_API_KEY is set it wins, because it works everywhere.
 // SMS:   the sending address is one function below (sendSms). Until the eZagel details are known it is "not
 //        configured" and the Admin page says so; the rest of the feature is already complete.
 // Test:  ALERT_MAIL_DRIVER=test / ALERT_SMS_DRIVER=test keep messages in memory instead of sending them, so the
@@ -30,6 +33,7 @@ const maskPhone = (p) => {
 
 function emailMode() {
   if (process.env.ALERT_MAIL_DRIVER === "test") return "test";
+  if (process.env.MAIL_API_KEY) return "api";
   return process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS ? "smtp" : "none";
 }
 function smsMode() {
@@ -52,6 +56,44 @@ function getTransport() {
   });
   return transport;
 }
+// "Name <a@b.c>" or "a@b.c" -> { name, email }
+function parseFrom(v) {
+  const m = /^\s*(?:"?([^"<]*?)"?\s*)?<\s*([^<>\s]+@[^<>\s]+)\s*>\s*$/.exec(String(v || ""));
+  if (m && isEmail(m[2])) return { name: (m[1] || "").trim() || "MyAhlawy", email: m[2].trim() };
+  const bare = String(v || "").trim();
+  return isEmail(bare) ? { name: "MyAhlawy", email: bare } : null;
+}
+const API_TIMEOUT_MS = 15000;
+// Sends one message through an HTTPS email service. Port 443 only, so it works where SMTP is blocked.
+async function sendViaApi({ to, subject, text, html }) {
+  const provider = String(process.env.MAIL_API_PROVIDER || "brevo").toLowerCase();
+  const from = parseFrom(process.env.MAIL_FROM || process.env.SMTP_USER);
+  if (!from) return { ok: false, error: "MAIL_FROM must be an email address, e.g. MyAhlawy <name@gmail.com>" };
+  let url, headers, body;
+  if (provider === "brevo") {
+    url = process.env.MAIL_API_URL || "https://api.brevo.com/v3/smtp/email";
+    headers = { "api-key": process.env.MAIL_API_KEY, "content-type": "application/json", accept: "application/json" };
+    body = { sender: { name: from.name, email: from.email }, to: [{ email: to }], subject, textContent: text, htmlContent: html || undefined };
+  } else if (provider === "resend") {
+    url = process.env.MAIL_API_URL || "https://api.resend.com/emails";
+    headers = { authorization: "Bearer " + process.env.MAIL_API_KEY, "content-type": "application/json" };
+    body = { from: `${from.name} <${from.email}>`, to: [to], subject, text, html: html || undefined };
+  } else {
+    return { ok: false, error: "Unknown MAIL_API_PROVIDER (use brevo or resend)" };
+  }
+  try {
+    const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(API_TIMEOUT_MS) });
+    if (r.ok) return { ok: true };
+    let detail = "";
+    try {
+      const j = await r.json();
+      detail = String(j.message || j.error || j.name || "").replace(/\s+/g, " ").slice(0, 100);
+    } catch (_) {}
+    return { ok: false, error: ("HTTP " + r.status + (detail ? ": " + detail : "")).replace(process.env.MAIL_API_KEY, "***") };
+  } catch (e) {
+    return { ok: false, error: String((e && (e.name === "TimeoutError" ? "ETIMEDOUT" : (e.cause && e.cause.code) || e.code)) || "send failed").slice(0, 80) };
+  }
+}
 const fromAddress = () => process.env.MAIL_FROM || `MyAhlawy <${process.env.SMTP_USER || "no-reply@localhost"}>`;
 
 // Resolves { ok:true } or { ok:false, error }. Never throws, never leaks credentials in the error text.
@@ -64,6 +106,7 @@ async function sendEmail({ to, subject, text, html }) {
     if (outbox.length > MAX_OUTBOX) outbox.shift();
     return { ok: true };
   }
+  if (mode === "api") return sendViaApi({ to: to.trim(), subject, text, html });
   try {
     await getTransport().sendMail({ from: fromAddress(), to, subject, text, html });
     return { ok: true };
@@ -118,4 +161,4 @@ function testMessages() {
   };
 }
 
-module.exports = { isEmail, cleanSmsNumber, maskEmail, maskPhone, emailMode, smsMode, sendEmail, sendSms, alertMessages, testMessages, outbox };
+module.exports = { parseFrom, isEmail, cleanSmsNumber, maskEmail, maskPhone, emailMode, smsMode, sendEmail, sendSms, alertMessages, testMessages, outbox };
