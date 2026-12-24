@@ -1874,34 +1874,70 @@ app.post("/api/auth/signup", async (req, res) => {
   });
 });
 
+// Members log in with EITHER their login / membership number OR the mobile number on their account.
+// A number can belong to several accounts (a main member and followers share a household), so the password decides:
+// every account on that number is checked, and only if two or more accept the same password does the member
+// pick who they are (a short list of masked names, shown only AFTER the password was right, so it reveals nothing
+// to someone guessing numbers). A second call with the chosen `loginId` finishes the login.
+const LOGIN_DUMMY_HASH = bcrypt.hashSync("no-such-account-placeholder", 10);
+const LOGIN_FAIL = "Incorrect mobile number, membership number or password";
 app.post("/api/auth/login", async (req, res) => {
   if (loginRateLimitCheck(req, res)) return;
-  const { membershipNumber, password } = req.body;
+  const body = req.body || {};
+  const typed = String(body.membershipNumber || "").trim();
+  const password = typeof body.password === "string" ? body.password : "";
+  const chosen = body.loginId ? String(body.loginId) : "";
   const db = readDb();
-  const member = db.members[membershipNumber];
-  const passwordOk = member && member.passwordHash && (await bcrypt.compare(password || "", member.passwordHash));
-  if (!passwordOk) {
+  let candidates = [];
+  if (typed && db.members[typed]) {
+    candidates = [db.members[typed]];
+  } else {
+    const key = typed.replace(/\D/g, "").length >= 8 ? phoneKey(typed) : "";
+    if (key) candidates = Object.values(db.members).filter((m) => m && phoneKey(m.phone) === key).slice(0, 8);
+  }
+  const accepted = [];
+  if (!candidates.length) await bcrypt.compare(password, LOGIN_DUMMY_HASH); // keep timing alike
+  for (const m of candidates) {
+    if (m.passwordHash && (await bcrypt.compare(password, m.passwordHash))) accepted.push(m);
+  }
+  if (!accepted.length) {
     recordLoginFailure(req.ip);
-    return res.status(401).json({ error: "Incorrect membership number or password" });
+    return res.status(401).json({ error: LOGIN_FAIL });
+  }
+  let member = accepted[0];
+  if (accepted.length > 1) {
+    member = chosen ? accepted.find((m) => m.membershipNumber === chosen) : null;
+    if (!member) {
+      if (chosen) {
+        recordLoginFailure(req.ip);
+        return res.status(401).json({ error: LOGIN_FAIL });
+      }
+      return res.json({ choose: accepted.map(accountHint) });
+    }
   }
   if (member.archivedAt) {
     return res.status(403).json({ error: "This account is no longer active. Please contact the committee." });
   }
-  // Re-read right before the write: nothing above this line has mutated
-  // anything, so re-reading here - synchronously, with no further await
-  // before writeDb() - picks up whatever any other request wrote to
-  // db.json while this one was waiting on bcrypt.compare() above, instead
-  // of the stale copy from before the await silently overwriting it. See
-  // the longer comment above POST /api/auth/signup for the full race.
+  const num = member.membershipNumber;
+  // Re-read right before the write: nothing above this line has mutated anything, so re-reading here -
+  // synchronously, with no further await before writeDb() - picks up whatever any other request wrote to
+  // db.json while this one was waiting on bcrypt.compare() above, instead of the stale copy from before the
+  // await silently overwriting it. See the longer comment above POST /api/auth/signup for the full race.
   const freshDb = readDb();
-  const freshMember = freshDb.members[membershipNumber];
+  const freshMember = freshDb.members[num];
   if (!freshMember) {
     recordLoginFailure(req.ip);
-    return res.status(401).json({ error: "Incorrect membership number or password" });
+    return res.status(401).json({ error: LOGIN_FAIL });
   }
-  logActivity(freshDb, { actorType: "member", actorId: membershipNumber, actorName: freshMember.name, action: "member_login" });
+  logActivity(freshDb, {
+    actorType: "member",
+    actorId: num,
+    actorName: freshMember.name,
+    action: "member_login",
+    details: num === typed ? undefined : "mobile number",
+  });
   writeDb(freshDb);
-  const token = createSession("member", membershipNumber, undefined, req);
+  const token = createSession("member", num, undefined, req);
   setSessionCookie(req, res, token);
   res.json({ member: publicMember(freshMember) });
 });
