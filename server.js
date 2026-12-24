@@ -20,6 +20,7 @@ const helmet = require("helmet");
 const Swiss = require("./swiss");
 const NoShow = require("./noshow");
 const Rating = require("./rating");
+const Passkey = require("./passkey");
 const { renderSwissPrint } = require("./swiss_print");
 const { renderSchedulePrint } = require("./schedule_print");
 const backupLib = require("./backup");
@@ -822,6 +823,9 @@ function readDb() {
   if (!Array.isArray(db.savedReports)) db.savedReports = [];
   db.nextIds.savedReport = db.nextIds.savedReport || 1;
   db.nextIds.pointAdjustment = db.nextIds.pointAdjustment || 1;
+  // Members who asked the committee for a new password by mobile number.
+  if (!Array.isArray(db.resetRequests)) db.resetRequests = [];
+  db.nextIds.resetRequest = db.nextIds.resetRequest || 1;
   // Branding: admin-set primary/accent colors and an optional logo, applied
   // across every page (they're just CSS custom properties overridden at
   // runtime). Defaults match the original hardcoded styles.css values, so a
@@ -1156,8 +1160,8 @@ function writeDb(db) {
 // Never send a password hash back to a client.
 function publicMember(m) {
   if (!m) return m;
-  const { passwordHash, recoveryPinHash, claimCodeHash, ...rest } = m;
-  return { ...rest, hasRecoveryPin: !!recoveryPinHash, hasClaimCode: !!claimCodeHash };
+  const { passwordHash, recoveryPinHash, claimCodeHash, passkeys, passkeyUserId, ...rest } = m;
+  return { ...rest, hasRecoveryPin: !!recoveryPinHash, hasClaimCode: !!claimCodeHash, hasPasskey: Array.isArray(passkeys) && passkeys.length > 0 };
 }
 function publicStaff(s, db) {
   if (!s) return s;
@@ -1734,6 +1738,39 @@ app.post("/api/auth/signup", async (req, res) => {
     return res.status(403).json({ error: "This membership is no longer active. Please contact the committee." });
   }
   const peek = resolveSignupAccount(peekDb, clubId);
+  // Stop a second account for someone who already has one. A household (one
+  // club ID) legitimately holds several accounts - the main member and
+  // followers - so the rules are:
+  //  - the same person (same name, any word order / Arabic spelling variant)
+  //    already on that club ID: always refused ("already_registered");
+  //  - a different name but a second MAIN account on the same club ID using
+  //    the same mobile number: probably the same person with a typo, or a
+  //    relative who should be a follower - refused once with
+  //    "possible_duplicate", and allowed when the person confirms they are
+  //    someone else (confirmDifferentPerson).
+  // Either way the person is pointed to log in / recover access instead of
+  // splitting their points and registrations across two accounts.
+  {
+    const wantName = nameKey(name);
+    const wantPhone = phoneKey(trimmedPhone);
+    const live = Object.values(peekDb.members).filter((m) => !m.archivedAt && m.passwordHash && householdOf(m) === clubId);
+    const sameName = live.filter((m) => wantName && nameKey(m.name) === wantName);
+    if (sameName.length) {
+      return res.status(409).json({
+        code: "already_registered",
+        error: "This club ID already has an account for you. Please log in, or use \"Forgot your password?\" - do not create a second account.",
+        accounts: sameName.map(accountHint),
+      });
+    }
+    const samePhoneMain = memberType === "main" && wantPhone ? live.filter((m) => m.memberType !== "follower" && phoneKey(m.phone) === wantPhone) : [];
+    if (samePhoneMain.length && req.body.confirmDifferentPerson !== true) {
+      return res.status(409).json({
+        code: "possible_duplicate",
+        error: "A main member with this mobile number is already registered on this club ID. If that is you, please log in. If you are a different person, confirm to continue.",
+        accounts: samePhoneMain.map(accountHint),
+      });
+    }
+  }
   // `claiming` with no passwordHash (only possible when accountId === clubId
   // above) means an admin imported this member ahead of time (see
   // /api/admin/members/import) - this is them claiming that profile rather
@@ -1867,6 +1904,193 @@ app.post("/api/auth/login", async (req, res) => {
   const token = createSession("member", membershipNumber, undefined, req);
   setSessionCookie(req, res, token);
   res.json({ member: publicMember(freshMember) });
+});
+
+
+// ---------------------------------------------------------------------------
+// PASSKEYS - Face ID / Touch ID / fingerprint / Windows Hello sign-in for members
+// ---------------------------------------------------------------------------
+// The member turns it on once while signed in (their phone asks for Face ID and makes a key pair); the phone keeps
+// the private key, we keep only the public key. Later the phone proves it holds the key by signing a one-time
+// challenge, after the same Face ID / fingerprint check. We never see a face or a fingerprint. The password stays
+// as the fallback. The maths lives in passkey.js; this section is routes, one-time challenges and storage.
+const passkeyChallenges = new Map(); // challengeId -> { challenge, kind, memberId, expires }
+const PASSKEY_CHALLENGE_MS = 5 * 60 * 1000;
+const MAX_PASSKEYS_PER_MEMBER = 10;
+function newPasskeyChallenge(kind, memberId) {
+  const now = Date.now();
+  if (passkeyChallenges.size > 5000) {
+    for (const [k, v] of passkeyChallenges) if (v.expires < now) passkeyChallenges.delete(k);
+    while (passkeyChallenges.size > 5000) passkeyChallenges.delete(passkeyChallenges.keys().next().value);
+  }
+  const id = crypto.randomBytes(16).toString("base64url");
+  const challenge = crypto.randomBytes(32).toString("base64url");
+  passkeyChallenges.set(id, { challenge, kind, memberId: memberId || null, expires: now + PASSKEY_CHALLENGE_MS });
+  return { id, challenge };
+}
+// One use only, and only for the purpose (and member) it was issued for.
+function takePasskeyChallenge(id, kind, memberId) {
+  const rec = passkeyChallenges.get(String(id || ""));
+  if (!rec) return null;
+  passkeyChallenges.delete(String(id));
+  if (rec.expires < Date.now() || rec.kind !== kind || (rec.memberId || null) !== (memberId || null)) return null;
+  return rec;
+}
+// Passkeys are tied to the site's domain. "www." is dropped so myahlawy.com and www.myahlawy.com share them.
+function passkeyContext(req) {
+  const host = req.hostname || "localhost";
+  return {
+    rpId: process.env.WEBAUTHN_RP_ID || host.replace(/^www\./, ""),
+    origin: process.env.WEBAUTHN_ORIGIN ? process.env.WEBAUTHN_ORIGIN.split(",").map((x) => x.trim()) : `${req.protocol}://${req.get("host")}`,
+  };
+}
+const passkeyBuf = (v) => (typeof v === "string" && v.length < 20000 ? Buffer.from(v, "base64url") : null);
+function passkeyErr(res, e) {
+  if (e instanceof Passkey.PasskeyError) return res.status(400).json({ error: e.message, code: e.code });
+  throw e;
+}
+function findPasskey(db, credentialId) {
+  for (const m of Object.values(db.members)) {
+    const hit = (m.passkeys || []).find((k) => k.id === credentialId);
+    if (hit) return { member: m, key: hit };
+  }
+  return null;
+}
+const publicPasskey = (k) => ({ id: k.id, name: k.name, createdAt: k.createdAt, lastUsedAt: k.lastUsedAt || null });
+
+// Step 1 of turning it on: the details the phone needs to make a new key.
+app.post("/api/me/passkeys/options", requireMember, (req, res) => {
+  const m = req.member;
+  if ((m.passkeys || []).length >= MAX_PASSKEYS_PER_MEMBER) {
+    return res.status(409).json({ error: `You already have ${MAX_PASSKEYS_PER_MEMBER} passkeys. Remove one first.` });
+  }
+  const ctx = passkeyContext(req);
+  const { id, challenge } = newPasskeyChallenge("register", m.membershipNumber);
+  // A stable random id for this member (never the membership number itself) so a device can tell accounts apart.
+  let userId = m.passkeyUserId;
+  if (!userId) {
+    const db = readDb();
+    const fresh = db.members[m.membershipNumber];
+    if (fresh) {
+      fresh.passkeyUserId = fresh.passkeyUserId || crypto.randomBytes(32).toString("base64url");
+      userId = fresh.passkeyUserId;
+      writeDb(db);
+    }
+  }
+  res.set("Cache-Control", "no-store");
+  res.json({
+    challengeId: id,
+    publicKey: {
+      rp: { id: ctx.rpId, name: "MyAhlawy" },
+      user: { id: userId, name: m.membershipNumber, displayName: m.name },
+      challenge,
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+      excludeCredentials: (m.passkeys || []).map((k) => ({ type: "public-key", id: k.id })),
+      authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },
+      attestation: "none",
+      timeout: 120000,
+    },
+  });
+});
+// Step 2: the phone's answer. Checked, then the public key is kept.
+app.post("/api/me/passkeys", requireMember, (req, res) => {
+  const { challengeId, credential, name } = req.body || {};
+  const rec = takePasskeyChallenge(challengeId, "register", req.member.membershipNumber);
+  if (!rec) return res.status(400).json({ error: "This request expired. Please try again.", code: "passkey_challenge" });
+  const r = credential && credential.response;
+  const clientDataJSON = r && passkeyBuf(r.clientDataJSON);
+  const attestationObject = r && passkeyBuf(r.attestationObject);
+  if (!clientDataJSON || !attestationObject) return res.status(400).json({ error: "The passkey answer is incomplete" });
+  let out;
+  try {
+    out = Passkey.verifyRegistration({ clientDataJSON, attestationObject }, { challenge: rec.challenge, ...passkeyContext(req) });
+  } catch (e) {
+    return passkeyErr(res, e);
+  }
+  const db = readDb();
+  const member = db.members[req.member.membershipNumber];
+  if (!member || member.archivedAt) return res.status(401).json({ error: "Please log in" });
+  if (findPasskey(db, out.credentialId)) return res.status(409).json({ error: "This passkey is already registered", code: "passkey_exists" });
+  member.passkeys = member.passkeys || [];
+  if (member.passkeys.length >= MAX_PASSKEYS_PER_MEMBER) return res.status(409).json({ error: `You already have ${MAX_PASSKEYS_PER_MEMBER} passkeys. Remove one first.` });
+  const label = String(name || "").trim().slice(0, 40) || `Passkey ${member.passkeys.length + 1}`;
+  member.passkeys.push({
+    id: out.credentialId,
+    publicKeyJwk: out.publicKeyJwk,
+    alg: out.alg,
+    signCount: out.signCount,
+    name: label,
+    transports: Array.isArray(r.transports) ? r.transports.filter((t) => typeof t === "string").slice(0, 6) : [],
+    createdAt: new Date().toISOString(),
+    lastUsedAt: null,
+  });
+  logActivity(db, { actorType: "member", actorId: member.membershipNumber, actorName: member.name, action: "member.passkey_added", details: `${member.name} (#${member.membershipNumber}) turned on passkey sign-in` });
+  writeDb(db);
+  res.status(201).json({ ok: true, passkeys: member.passkeys.map(publicPasskey) });
+});
+app.get("/api/me/passkeys", requireMember, (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ passkeys: (req.member.passkeys || []).map(publicPasskey) });
+});
+app.delete("/api/me/passkeys/:id", requireMember, (req, res) => {
+  const db = readDb();
+  const member = db.members[req.member.membershipNumber];
+  const before = (member.passkeys || []).length;
+  member.passkeys = (member.passkeys || []).filter((k) => k.id !== req.params.id);
+  if (member.passkeys.length === before) return res.status(404).json({ error: "Passkey not found" });
+  logActivity(db, { actorType: "member", actorId: member.membershipNumber, actorName: member.name, action: "member.passkey_removed", details: `${member.name} (#${member.membershipNumber}) removed a passkey` });
+  writeDb(db);
+  res.json({ ok: true, passkeys: member.passkeys.map(publicPasskey) });
+});
+
+// Sign in. Step 1: a one-time challenge. No account is named - the phone offers the passkeys it holds for this site.
+app.post("/api/auth/passkey-options", (req, res) => {
+  if (loginRateLimitCheck(req, res)) return;
+  const ctx = passkeyContext(req);
+  const { id, challenge } = newPasskeyChallenge("login", null);
+  res.set("Cache-Control", "no-store");
+  res.json({ challengeId: id, publicKey: { challenge, rpId: ctx.rpId, userVerification: "required", timeout: 120000 } });
+});
+// Step 2: the signed answer. Nothing awaits between reading and writing the db, so there is no race to guard.
+app.post("/api/auth/passkey-login", (req, res) => {
+  if (loginRateLimitCheck(req, res)) return;
+  const { challengeId, credential } = req.body || {};
+  const rec = takePasskeyChallenge(challengeId, "login", null);
+  const r = credential && credential.response;
+  const credId = credential && typeof credential.id === "string" ? credential.id : "";
+  const clientDataJSON = r && passkeyBuf(r.clientDataJSON);
+  const authenticatorData = r && passkeyBuf(r.authenticatorData);
+  const signature = r && passkeyBuf(r.signature);
+  if (!rec || !credId || !clientDataJSON || !authenticatorData || !signature) {
+    recordLoginFailure(req.ip);
+    return res.status(401).json({ error: "Passkey sign-in did not work. Please try again or use your password.", code: "passkey_failed" });
+  }
+  const db = readDb();
+  const hit = findPasskey(db, credId);
+  const refuse = (msg, code) => {
+    recordLoginFailure(req.ip);
+    return res.status(401).json({ error: msg || "Passkey sign-in did not work. Please try again or use your password.", code: code || "passkey_failed" });
+  };
+  if (!hit) return refuse("This passkey is not registered here. Use your password, or turn passkey sign-in on again.", "passkey_unknown");
+  const { member, key } = hit;
+  // The device may also say which account it thinks it is signing in to; it must be this one.
+  const handle = r.userHandle ? passkeyBuf(r.userHandle) : null;
+  if (handle && member.passkeyUserId && handle.toString("base64url") !== member.passkeyUserId) return refuse();
+  let out;
+  try {
+    out = Passkey.verifyAssertion({ clientDataJSON, authenticatorData, signature }, { challenge: rec.challenge, ...passkeyContext(req) }, { publicKeyJwk: key.publicKeyJwk, alg: key.alg, signCount: key.signCount });
+  } catch (e) {
+    if (e instanceof Passkey.PasskeyError) return refuse(e.message, e.code);
+    throw e;
+  }
+  if (member.archivedAt) return res.status(403).json({ error: "This account is no longer active. Please contact the committee." });
+  key.signCount = out.signCount;
+  key.lastUsedAt = new Date().toISOString();
+  logActivity(db, { actorType: "member", actorId: member.membershipNumber, actorName: member.name, action: "member_login", details: "passkey" });
+  writeDb(db);
+  const token = createSession("member", member.membershipNumber, undefined, req);
+  setSessionCookie(req, res, token);
+  res.json({ member: publicMember(member) });
 });
 
 // ---------------------------------------------------------- staff sign-in ----
@@ -2955,6 +3179,7 @@ app.post("/api/staff/members/:membershipNumber/reset-password", requireStaffRole
   // with their own at the next sign-in, and any open session is closed.
   member.mustChangePassword = true;
   member.credentialsIssuedAt = new Date().toISOString();
+  closeResetRequests(db, membershipNumber, req.staff, "password_reset");
   logActivity(db, { actorType: "staff", actorId: req.staff.username, actorName: req.staff.name, action: "member.password_reset", details: `${member.name} (#${membershipNumber})` });
   writeDb(db);
   dropMemberSessions(membershipNumber);
@@ -3111,6 +3336,176 @@ app.post("/api/auth/forgot-password", async (req, res) => {
   const token = createSession("member", membershipNumber, undefined, req);
   setSessionCookie(req, res, token);
   res.json({ ok: true, member: publicMember(freshMember) });
+});
+
+// -------------------------------------------------------------------------
+// "FORGOT PASSWORD" BY MOBILE NUMBER (no SMS/email service needed)
+// -------------------------------------------------------------------------
+// The member types the mobile number they registered with. Everyone on that
+// number is listed - the main member and any follower/sub accounts that
+// share it - and they pick their own. That files a request for the
+// committee, who see it in Admin > Members, tap once and send a temporary
+// password from their own WhatsApp (the existing send-credentials flow). No
+// code is sent from here and nothing is revealed that grants access: only a
+// masked name, the account type and the login ID (which the member forgot).
+// Compare by the last 10 digits, so 01012345678 / +201012345678 /
+// 00201012345678 are all the same number.
+function phoneKey(raw) {
+  let d = String(raw || "").replace(/\D/g, "");
+  if (d.startsWith("00")) d = d.slice(2);
+  return d.length >= 8 ? d.slice(-10) : "";
+}
+// "Ahmed Hassan Ali" -> "Ahmed H*** A***"
+function maskName(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "";
+  return parts.map((p, i) => (i === 0 ? p : Array.from(p)[0] + "***")).join(" ");
+}
+// Loose name comparison for duplicate detection: case, spacing, Arabic
+// alef/yaa/taa-marbuta variants and word order are ignored.
+function nameKey(name) {
+  const s = String(name || "")
+    .toLowerCase()
+    .replace(/[\u064B-\u0652\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ");
+  return s.split(/\s+/).filter(Boolean).sort().join(" ");
+}
+function householdOf(m) {
+  return String(m.clubId || m.membershipNumber);
+}
+function accountHint(m) {
+  return {
+    loginId: m.membershipNumber,
+    name: maskName(m.name),
+    memberType: m.memberType === "follower" ? "follower" : "main",
+    relationshipToMain: m.memberType === "follower" ? m.relationshipToMain || "" : "",
+  };
+}
+// Any request still waiting for the committee.
+function openResetRequestFor(db, num) {
+  return (db.resetRequests || []).find((r) => r.membershipNumber === num && r.status === "open");
+}
+// Called whenever the committee issues a new password by any route.
+function closeResetRequests(db, num, staff, resolution) {
+  for (const r of db.resetRequests || []) {
+    if (r.membershipNumber === num && r.status === "open") {
+      r.status = "done";
+      r.resolution = resolution;
+      r.resolvedAt = new Date().toISOString();
+      r.resolvedBy = staff ? staff.username : "";
+    }
+  }
+}
+const forgotAskByIp = new Map(); // ip -> { count, first }
+const FORGOT_ASK_MAX = 6;
+const FORGOT_ASK_WINDOW_MS = 60 * 60 * 1000;
+function forgotAskLimited(ip) {
+  const rec = forgotAskByIp.get(ip);
+  if (!rec || Date.now() - rec.first > FORGOT_ASK_WINDOW_MS) return false;
+  return rec.count >= FORGOT_ASK_MAX;
+}
+function forgotAskRecord(ip) {
+  const rec = forgotAskByIp.get(ip);
+  if (!rec || Date.now() - rec.first > FORGOT_ASK_WINDOW_MS) forgotAskByIp.set(ip, { count: 1, first: Date.now() });
+  else rec.count++;
+}
+
+app.post("/api/auth/forgot-find", (req, res) => {
+  if (loginRateLimitCheck(req, res)) return;
+  const key = phoneKey(req.body && req.body.phone);
+  if (!key) return res.status(400).json({ error: "Please enter the mobile number you registered with" });
+  // The member says whether they are a main member or a sub (follower) member,
+  // and only accounts of that type on the number are shown.
+  const type = req.body && req.body.memberType;
+  if (type !== "main" && type !== "follower") {
+    return res.status(400).json({ error: "Please choose whether you are a main member or a sub member" });
+  }
+  const db = readDb();
+  const onNumber = Object.values(db.members).filter((m) => !m.archivedAt && phoneKey(m.phone) === key);
+  const activated = onNumber.filter((m) => m.passwordHash);
+  const accounts = activated
+    .filter((m) => (m.memberType === "follower" ? "follower" : "main") === type)
+    .map((m) => ({ ...accountHint(m), requested: !!openResetRequestFor(db, m.membershipNumber) }));
+  if (!accounts.length) {
+    // Throttles guessing numbers one by one - same budget as wrong passwords.
+    recordLoginFailure(req.ip);
+    return res.json({ accounts: [], notActivated: !activated.length && onNumber.length > 0, wrongType: activated.length > 0 });
+  }
+  accounts.sort((a, b) => (a.memberType === b.memberType ? a.loginId.localeCompare(b.loginId) : a.memberType === "main" ? -1 : 1));
+  res.json({ accounts, notActivated: false });
+});
+
+app.post("/api/auth/forgot-request", (req, res) => {
+  if (loginRateLimitCheck(req, res)) return;
+  if (forgotAskLimited(req.ip)) {
+    return res.status(429).json({ error: "Too many requests from this device. Please try again later or contact the committee." });
+  }
+  const { phone, membershipNumber, memberType } = req.body || {};
+  const key = phoneKey(phone);
+  const num = String(membershipNumber || "").trim();
+  const db = readDb();
+  const member = key && num ? db.members[num] : null;
+  if (!member || member.archivedAt || !member.passwordHash || phoneKey(member.phone) !== key || (member.memberType === "follower" ? "follower" : "main") !== memberType) {
+    recordLoginFailure(req.ip);
+    return res.status(404).json({ error: "We could not match that account to this mobile number. Please contact the committee." });
+  }
+  forgotAskRecord(req.ip);
+  const existing = openResetRequestFor(db, num);
+  if (existing) return res.json({ ok: true, already: true, loginId: num });
+  db.nextIds.resetRequest = db.nextIds.resetRequest || 1;
+  db.resetRequests.push({
+    id: db.nextIds.resetRequest++,
+    membershipNumber: num,
+    name: member.name,
+    memberType: member.memberType === "follower" ? "follower" : "main",
+    relationshipToMain: member.memberType === "follower" ? member.relationshipToMain || "" : "",
+    phone: member.phone || "",
+    status: "open",
+    createdAt: new Date().toISOString(),
+    resolution: "",
+    resolvedAt: null,
+    resolvedBy: "",
+  });
+  // Keep the list from growing without bound: drop closed ones past 500.
+  if (db.resetRequests.length > 500) {
+    const open = db.resetRequests.filter((r) => r.status === "open");
+    const closed = db.resetRequests.filter((r) => r.status !== "open").slice(-300);
+    db.resetRequests = [...closed, ...open].sort((a, b) => a.id - b.id);
+  }
+  logActivity(db, { actorType: "member", actorId: num, actorName: member.name, action: "member.password_reset_requested", details: `${member.name} (#${num}) asked for a new password by mobile number` });
+  writeDb(db);
+  res.json({ ok: true, already: false, loginId: num });
+});
+
+// Committee side (Admin > Members). Issuing the password itself reuses
+// POST /api/admin/members/:n/send-credentials, which also closes the request.
+app.get("/api/admin/reset-requests", requireStaffRole("admin"), (req, res) => {
+  const list = (req.db.resetRequests || []).slice().sort((a, b) => b.id - a.id);
+  const shape = (r) => {
+    const m = req.db.members[r.membershipNumber];
+    return { ...r, name: m ? m.name : r.name, phone: m ? m.phone || "" : r.phone, archived: !!(m && m.archivedAt) };
+  };
+  res.set("Cache-Control", "no-store");
+  res.json({
+    open: list.filter((r) => r.status === "open").reverse().map(shape),
+    recent: list.filter((r) => r.status !== "open").slice(0, 15).map(shape),
+  });
+});
+app.post("/api/admin/reset-requests/:id/dismiss", requireStaffRole("admin"), (req, res) => {
+  const db = readDb();
+  const r = (db.resetRequests || []).find((x) => String(x.id) === String(req.params.id));
+  if (!r) return res.status(404).json({ error: "Request not found" });
+  if (r.status !== "open") return res.status(409).json({ error: "This request is already closed" });
+  r.status = "dismissed";
+  r.resolution = "dismissed";
+  r.resolvedAt = new Date().toISOString();
+  r.resolvedBy = req.staff.username;
+  logActivity(db, { actorType: "staff", actorId: req.staff.username, actorName: req.staff.name, action: "member.password_request_dismissed", details: `${r.name} (#${r.membershipNumber})` });
+  writeDb(db);
+  res.json({ ok: true });
 });
 
 app.post("/api/auth/staff-forgot-password", async (req, res) => {
@@ -6679,6 +7074,7 @@ app.post("/api/admin/members/:membershipNumber/send-credentials", requireStaffRo
   member.passwordHash = passwordHash;
   member.mustChangePassword = true;
   member.credentialsIssuedAt = new Date().toISOString();
+  closeResetRequests(db, num, req.staff, "credentials_issued");
   logActivity(db, {
     actorType: "staff",
     actorId: req.staff.username,
