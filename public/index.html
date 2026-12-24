@@ -238,9 +238,9 @@
     <div id="reg-auth" class="grid-2">
       <div class="card">
         <h2 data-i18n="signupTitle">Create your account</h2>
-        <div id="su-form-fields">
+        <form id="su-form-fields" novalidate autocomplete="on">
         <label class="required-label" data-i18n="fieldMembership">Membership number</label>
-        <input id="su-membership" placeholder="e.g. 10234" />
+        <input id="su-membership" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="e.g. 10234" />
         <p class="hint-note" data-i18n="fieldMembershipClubHint">This is the club ID on your family's membership card - the whole family shares one. If it's already registered, you'll get your own personal login ID in seconds, kept in the same family points pool automatically.</p>
         <label class="required-label" data-i18n="fieldMemberType">Member type</label>
         <div style="display:flex;gap:16px;margin-bottom:10px;flex-wrap:wrap;">
@@ -259,15 +259,15 @@
           <input id="su-relationship-other" class="hidden" placeholder="" style="margin-top:6px;" />
         </div>
         <label class="required-label" data-i18n="fieldName">Full name</label>
-        <input id="su-name" placeholder="e.g. Ahmed Samir" />
+        <input id="su-name" autocomplete="name" placeholder="e.g. Ahmed Samir" />
         <label class="required-label" data-i18n="fieldPassword">Password</label>
-        <input id="su-password" type="password" placeholder="At least 6 characters" />
+        <input id="su-password" type="password" autocomplete="new-password" placeholder="At least 6 characters" />
         <label data-i18n="fieldNickname">Nickname</label>
         <input id="su-nickname" maxlength="24" placeholder="e.g. Ace" />
         <label data-i18n="fieldFamily">Family group (optional)</label>
         <input id="su-family" placeholder="e.g. FAM-01" />
         <label class="required-label" data-i18n="fieldSignupPhone">Mobile number</label>
-        <input id="su-phone" placeholder="01xxxxxxxxx" required />
+        <input id="su-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="01xxxxxxxxx" required />
         <label data-i18n="fieldClaimCode">Claim code (optional)</label>
         <input id="su-claimcode" placeholder="e.g. 482913" />
         <p class="hint-note" data-i18n="claimCodeHint">Only needed if the committee gave you a claim code for this membership number - leave blank otherwise.</p>
@@ -284,6 +284,18 @@
         </label>
         <button class="primary" id="su-submit" data-i18n="btnSignup">Create account</button>
         <div class="msg" id="su-msg"></div>
+        </form>
+        <div class="hidden su-dup" id="su-dup-panel" role="alert">
+          <h3 id="su-dup-title" data-i18n="dupTitle">You already have an account</h3>
+          <p id="su-dup-body" data-i18n="dupBody">This club ID already has an account for you. Please log in or recover your password. A second account would split your points and registrations.</p>
+          <ul id="su-dup-list" class="su-dup-list"></ul>
+          <p class="hint-note" data-i18n="dupFollowerHint">If you are a different person in the same family, go back and choose Follower and your relationship to the main member.</p>
+          <div class="su-dup-actions">
+            <button class="primary" type="button" id="su-dup-login" data-i18n="dupLogin">Log in</button>
+            <button class="secondary" type="button" id="su-dup-forgot" data-i18n="linkForgotPassword">Forgot your password?</button>
+            <button class="secondary hidden" type="button" id="su-dup-continue" data-i18n="dupContinue">I am a different person - continue</button>
+            <button class="secondary" type="button" id="su-dup-back" data-i18n="dupBack">Go back</button>
+          </div>
         </div>
         <div class="hidden" id="su-newid-panel">
           <div class="msg ok show" id="su-newid-msg"></div>
@@ -292,11 +304,17 @@
       </div>
       <div class="card">
         <h2 data-i18n="loginTitle">Already have an account?</h2>
+        <form id="li-form" novalidate autocomplete="on">
         <label class="required-label" data-i18n="fieldMembership">Membership number</label>
-        <input id="li-membership" placeholder="e.g. 10234" />
+        <input id="li-membership" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="e.g. 10234" />
         <label class="required-label" data-i18n="fieldPassword">Password</label>
-        <input id="li-password" type="password" />
-        <button class="primary" id="li-submit" data-i18n="btnLogin">Log in</button>
+        <input id="li-password" name="password" type="password" autocomplete="current-password" />
+        <button class="primary" id="li-submit" type="submit" data-i18n="btnLogin">Log in</button>
+        </form>
+        <button class="secondary pk-login hidden" type="button" id="li-passkey">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" width="18" height="18"><path d="M3 6.5V5a2 2 0 0 1 2-2h1.5M13.5 3H15a2 2 0 0 1 2 2v1.5M17 13.5V15a2 2 0 0 1-2 2h-1.5M6.5 17H5a2 2 0 0 1-2-2v-1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M7.2 8v1.3M12.8 8v1.3M10 8.2v2.8h-.9M7.4 13.1c1.5 1.3 3.7 1.3 5.2 0" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span data-i18n="pkLoginBtn">Log in with Face ID / fingerprint</span>
+        </button>
         <div class="msg" id="li-msg"></div>
         <p class="hint-note"><a href="#" id="li-forgot-link" data-i18n="linkForgotPassword">Forgot your password?</a></p>
       </div>
@@ -304,6 +322,11 @@
 
     <!-- Signed-in: browse upcoming events as photo cards, then pick one -->
     <div id="reg-events-section" class="hidden">
+      <div class="pk-offer hidden" id="pk-offer" role="status">
+        <div class="pk-offer-text"><b data-i18n="pkOfferTitle">Log in faster next time</b><span data-i18n="pkOfferBody">Use Face ID or your fingerprint instead of typing your club ID and password.</span></div>
+        <div class="pk-offer-actions"><button class="primary small" type="button" id="pk-offer-yes" data-i18n="pkOfferYes">Turn it on</button><button class="secondary small" type="button" id="pk-offer-no" data-i18n="pkOfferNo">Not now</button></div>
+        <div class="msg" id="pk-offer-msg"></div>
+      </div>
       <div class="ns-banner-slot"></div>
       <h2 class="section-title" data-i18n="regEventsGridTitle">Choose an event</h2>
       <div class="card" id="reg-events-empty">
@@ -511,11 +534,20 @@
     <div class="card hidden" id="mp-security-card">
       <h2 data-i18n="accountSecurityTitle">Account &amp; security</h2>
 
+      <div id="pk-card" class="hidden">
+        <h3 style="margin-top:4px;" data-i18n="pkCardTitle">Face ID / fingerprint login</h3>
+        <p style="color:var(--muted);font-size:0.85rem;" data-i18n="pkCardIntro">Turn it on once on this phone or computer, then log in with a single look or touch. Your face and fingerprint never leave your device. Your password keeps working.</p>
+        <div id="pk-list" class="pk-list"></div>
+        <button class="primary" type="button" id="pk-add" data-i18n="pkAddBtn">Turn on for this device</button>
+        <div class="msg" id="pk-msg"></div>
+        <hr class="pk-sep" />
+      </div>
       <h3 style="margin-top:4px;" data-i18n="changePasswordTitle">Change my password</h3>
       <label class="required-label" data-i18n="fieldOldPassword">Current password</label>
-      <input id="mp-cp-old" type="password" />
+      <input type="text" class="pm-user" tabindex="-1" aria-hidden="true" autocomplete="username" />
+      <input id="mp-cp-old" type="password" autocomplete="current-password" />
       <label class="required-label" data-i18n="fieldNewPassword">New password</label>
-      <input id="mp-cp-new" type="password" placeholder="At least 6 characters" />
+      <input id="mp-cp-new" type="password" autocomplete="new-password" placeholder="At least 6 characters" />
       <button class="primary" id="mp-cp-submit" data-i18n="btnChangePassword">Change password</button>
       <div class="msg" id="mp-cp-msg"></div>
 
@@ -523,7 +555,7 @@
       <p style="color:var(--muted);font-size:0.85rem;" data-i18n="recoveryPinIntro">Set a short PIN so you can reset your own password later if you forget it, without contacting the committee.</p>
       <p class="hint-note" id="mp-recovery-pin-status"></p>
       <label class="required-label" data-i18n="fieldCurrentPasswordConfirm">Current password (to confirm it's you)</label>
-      <input id="mp-pin-password" type="password" />
+      <input id="mp-pin-password" type="password" autocomplete="current-password" />
       <label class="required-label" data-i18n="fieldRecoveryPin">Recovery PIN</label>
       <input id="mp-pin-new" placeholder="At least 6 characters" />
       <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;">
@@ -635,8 +667,8 @@
     </div>
     <div class="card admin-lock" id="scan-lock">
       <h2 data-i18n="scanLockTitle">Staff sign-in</h2>
-      <input id="staff-username-input" placeholder="Username" style="max-width:280px;margin:10px auto;" />
-      <input id="staff-password-input" type="password" placeholder="Password" style="max-width:280px;margin:10px auto;" />
+      <input id="staff-username-input" autocomplete="username" autocapitalize="off" placeholder="Username" style="max-width:280px;margin:10px auto;" />
+      <input id="staff-password-input" type="password" autocomplete="current-password" placeholder="Password" style="max-width:280px;margin:10px auto;" />
       <br/>
       <button class="primary" id="scan-unlock" data-i18n="btnLogin">Log in</button>
       <div class="msg" id="scan-lock-msg"></div>
@@ -700,8 +732,8 @@
     </div>
     <div class="card admin-lock" id="admin-lock">
       <h2 data-i18n="adminLockTitle">Committee sign-in</h2>
-      <input id="admin-username-input" placeholder="Username" style="max-width:280px;margin:10px auto;" />
-      <input id="admin-password-input" type="password" placeholder="Password" style="max-width:280px;margin:10px auto;" />
+      <input id="admin-username-input" autocomplete="username" autocapitalize="off" placeholder="Username" style="max-width:280px;margin:10px auto;" />
+      <input id="admin-password-input" type="password" autocomplete="current-password" placeholder="Password" style="max-width:280px;margin:10px auto;" />
       <br/>
       <button class="primary" id="admin-unlock" data-i18n="btnLogin">Log in</button>
       <div class="msg" id="admin-lock-msg"></div>
@@ -1420,12 +1452,19 @@
           <div id="directory-table"></div>
         </div>
 
+        <div class="card" id="reset-req-card">
+          <h2><svg class="card-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="6.3" cy="10" r="3.2" stroke="currentColor" stroke-width="1.4"/><path d="M9 10h8M14 10v2.3M16.3 10v2.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span data-i18n="rrTitle">Password requests</span> <span class="rr-count hidden" id="rr-count"></span></h2>
+          <p class="hint-note" data-i18n="rrIntro">Members who asked for a new password with their mobile number. Press Send to open WhatsApp with a new temporary password; the request closes by itself.</p>
+          <div id="rr-list"></div>
+          <div class="msg" id="rr-msg"></div>
+        </div>
+
         <div class="card">
           <h2><svg class="card-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="6.3" cy="10" r="3.2" stroke="currentColor" stroke-width="1.4"/><path d="M9 10h8M14 10v2.3M16.3 10v2.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span data-i18n="adminResetMemberPassword">Reset a member's password</span></h2>
           <p class="hint-note" data-i18n="resetMemberPasswordHint">For when a member forgets their password and contacts the committee. Enter their membership number and set a new temporary password, then let them know it directly.</p>
           <div class="grid-2">
             <div><label class="required-label" data-i18n="fieldMembership">Membership number</label><input id="rp-membership" placeholder="e.g. 10234" /></div>
-            <div><label class="required-label" data-i18n="fieldNewPassword">New password</label><input id="rp-password" type="password" placeholder="At least 6 characters" /></div>
+            <div><label class="required-label" data-i18n="fieldNewPassword">New password</label><input id="rp-password" type="password" autocomplete="new-password" placeholder="At least 6 characters" /></div>
           </div>
           <button class="primary" id="rp-submit" data-i18n="btnResetPassword">Reset password</button>
           <div class="msg" id="rp-msg"></div>
@@ -1911,7 +1950,7 @@
           <div class="grid-2">
             <div><label class="required-label" data-i18n="fieldUsername">Username</label><input id="sa-username" /></div>
             <div><label class="required-label" data-i18n="fieldFullName">Full name</label><input id="sa-name" /></div>
-            <div><label class="required-label" data-i18n="fieldPassword">Password</label><input id="sa-password" type="password" placeholder="At least 6 characters" /></div>
+            <div><label class="required-label" data-i18n="fieldPassword">Password</label><input id="sa-password" type="password" autocomplete="new-password" placeholder="At least 6 characters" /></div>
             <div><label data-i18n="colPhone">Phone</label><input id="sa-phone" type="tel" placeholder="01xxxxxxxxx" /></div>
             <div>
               <label data-i18n="fieldRole">Role</label>
@@ -1932,9 +1971,10 @@
         <div class="card">
           <h2><svg class="card-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="4.5" y="9" width="11" height="8" rx="1.4" stroke="currentColor" stroke-width="1.4"/><path d="M6.7 9V6.5a3.3 3.3 0 0 1 6.6 0V9" stroke="currentColor" stroke-width="1.4"/><circle cx="10" cy="12.7" r="1.1" fill="currentColor"/></svg><span data-i18n="changePasswordTitle">Change my password</span></h2>
           <label class="required-label" data-i18n="fieldOldPassword">Current password</label>
-          <input id="cp-old" type="password" />
+          <input type="text" class="pm-user" tabindex="-1" aria-hidden="true" autocomplete="username" />
+          <input id="cp-old" type="password" autocomplete="current-password" />
           <label class="required-label" data-i18n="fieldNewPassword">New password</label>
-          <input id="cp-new" type="password" placeholder="At least 6 characters" />
+          <input id="cp-new" type="password" autocomplete="new-password" placeholder="At least 6 characters" />
           <button class="primary" id="cp-submit" data-i18n="btnChangePassword">Change password</button>
           <div class="msg" id="cp-msg"></div>
         </div>
@@ -2089,15 +2129,32 @@
   <div class="modal-box">
     <button class="modal-close" id="forgot-password-modal-close" aria-label="Close">&times;</button>
     <h2 data-i18n="forgotPasswordTitle">Reset your password</h2>
-    <p id="fp-intro" style="color:var(--muted);font-size:0.85rem;"></p>
-    <label id="fp-id-label" class="required-label" data-i18n="fieldMembership">Membership number</label>
-    <input id="fp-id" />
-    <label class="required-label" data-i18n="fieldRecoveryPin">Recovery PIN</label>
-    <input id="fp-pin" type="password" />
-    <label class="required-label" data-i18n="fieldNewPassword">New password</label>
-    <input id="fp-new-password" type="password" placeholder="At least 6 characters" />
-    <button class="primary" id="fp-submit" data-i18n="btnResetPassword">Reset password</button>
-    <div class="msg" id="fp-msg"></div>
+    <div id="fp-phone-pane">
+      <p style="color:var(--muted);font-size:0.85rem;" data-i18n="fpPhoneIntro">Enter the mobile number you registered with. We will show the accounts on that number so you can pick yours, and the committee will send you a new temporary password on WhatsApp.</p>
+      <label class="required-label" for="fp-phone" data-i18n="fieldRegPhone">Registered mobile number</label>
+      <input id="fp-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="01XXXXXXXXX" />
+      <label class="required-label" data-i18n="fpTypeLabel">Your membership type</label>
+      <div class="fp-type" role="radiogroup" aria-label="Membership type">
+        <label><input type="radio" name="fp-type" id="fp-type-main" value="main" /> <span data-i18n="fpTypeMain">Main member</span></label>
+        <label><input type="radio" name="fp-type" id="fp-type-follower" value="follower" /> <span data-i18n="fpTypeFollower">Sub member (follower)</span></label>
+      </div>
+      <button class="primary" id="fp-find" data-i18n="btnFindAccount">Find my account</button>
+      <div id="fp-accounts" class="fp-accounts hidden"></div>
+      <div class="msg" id="fp-phone-msg"></div>
+      <p class="hint-note"><a href="#" id="fp-use-pin" data-i18n="fpUsePin">I have my recovery PIN</a></p>
+    </div>
+    <div id="fp-pin-pane">
+      <p id="fp-intro" style="color:var(--muted);font-size:0.85rem;"></p>
+      <label id="fp-id-label" class="required-label" data-i18n="fieldMembership">Membership number</label>
+      <input id="fp-id" autocomplete="username" autocapitalize="off" />
+      <label class="required-label" data-i18n="fieldRecoveryPin">Recovery PIN</label>
+      <input id="fp-pin" type="password" autocomplete="off" />
+      <label class="required-label" data-i18n="fieldNewPassword">New password</label>
+      <input id="fp-new-password" type="password" autocomplete="new-password" placeholder="At least 6 characters" />
+      <button class="primary" id="fp-submit" data-i18n="btnResetPassword">Reset password</button>
+      <div class="msg" id="fp-msg"></div>
+      <p class="hint-note" id="fp-use-phone-wrap"><a href="#" id="fp-use-phone" data-i18n="fpUsePhone">Use my mobile number instead</a></p>
+    </div>
   </div>
 </div>
 
@@ -2344,9 +2401,10 @@
     <h2 data-i18n="mustChangePasswordTitle">You need to set a new password</h2>
     <p style="color:var(--muted);font-size:0.9rem;" data-i18n="mustChangePasswordIntro">This account's password was set by the committee. Choose a new one that only you know before continuing.</p>
     <label class="required-label" data-i18n="fieldOldPassword">Current password</label>
-    <input id="mcp-old" type="password" />
+    <input type="text" class="pm-user" tabindex="-1" aria-hidden="true" autocomplete="username" />
+    <input id="mcp-old" type="password" autocomplete="current-password" />
     <label class="required-label" data-i18n="fieldNewPassword">New password</label>
-    <input id="mcp-new" type="password" placeholder="At least 6 characters" />
+    <input id="mcp-new" type="password" autocomplete="new-password" placeholder="At least 6 characters" />
     <p class="hint-note hidden" id="mcp-staff-rule" data-i18n="scPwRule"></p>
     <button class="primary" id="mcp-submit" style="margin-top:10px;" data-i18n="btnChangePassword">Change password</button>
     <div class="msg" id="mcp-msg"></div>
@@ -2422,6 +2480,7 @@
 <script src="app.js"></script>
 <script src="journey.js"></script>
 <script src="noshow.js"></script>
+<script src="passkey.js"></script>
 <script src="league.js"></script>
 <script src="awards.js"></script>
 <script src="sim.js"></script>

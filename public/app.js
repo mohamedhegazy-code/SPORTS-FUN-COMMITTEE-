@@ -496,6 +496,7 @@ function setLang(lang) {
   renderReports();
   if (typeof jyRerender === "function") jyRerender();
   if (typeof nsRerender === "function") nsRerender();
+  if (typeof pkRerender === "function") pkRerender();
   if (typeof chmRerender === "function") chmRerender();
   renderAgeReportBuilder();
   if (RB && RB.meta) rbEnsure().catch(() => {});
@@ -926,6 +927,7 @@ document.getElementById("mcp-submit").addEventListener("click", async () => {
       if (result.member) CURRENT_SESSION.member = result.member;
       else if (CURRENT_SESSION.member) CURRENT_SESSION.member.mustChangePassword = false;
     }
+    if (CURRENT_SESSION && CURRENT_SESSION.type === "member" && CURRENT_SESSION.member) pmStoreCredential(CURRENT_SESSION.member.membershipNumber, newPassword, CURRENT_SESSION.member.name);
     document.getElementById("mcp-old").value = "";
     document.getElementById("mcp-new").value = "";
     // Closes the gate and, since CURRENT_SESSION.staff.mustChangePassword is
@@ -1344,6 +1346,7 @@ function staffCan(key) {
   return !eff || eff[key] !== false;
 }
 function updateUIForSession() {
+  pmFillUsernames();
   updateSessionBadge();
   renderAgeReminder();
   const isMember = CURRENT_SESSION && CURRENT_SESSION.type === "member";
@@ -1506,7 +1509,7 @@ function updateUIForSession() {
     if (isAdmin) {
       if (staffCan("management")) { loadManagementDashboard(); loadAdminOverview(); }
       if (staffCan("security")) loadActivityLog(true);
-      if (staffCan("members")) { loadAdminMembers(); loadAdminDirectory(); }
+      if (staffCan("members")) { loadAdminMembers(); loadAdminDirectory(); loadResetRequests(); }
       if (staffCan("points")) loadRedemptionsTable();
       if (staffCan("users")) { loadStaffAccountsTable(); populateStaffCommitteePicker(); }
       if (staffCan("content")) { loadRulesForEdit(); renderLadderEdit(); loadNewsAdminList(); loadSpotlightAdminList(); loadCommitteeAdminList(); }
@@ -1521,6 +1524,7 @@ function updateUIForSession() {
 
   applyMaybeShowTermsGate();
   if (typeof nsOnSession === "function") nsOnSession();
+  if (typeof pkOnSession === "function") pkOnSession();
   applyMaybeShowMustChangePasswordGate();
   if (typeof usAfterSession === "function") usAfterSession();
   applyMaybeShowDetailsConfirmGate();
@@ -2666,7 +2670,9 @@ document.getElementById("su-relationship").addEventListener("change", (e) => {
   if (e.target.value === "other") otherInput.focus();
 });
 
-document.getElementById("su-submit").addEventListener("click", async () => {
+// Set when the person says "I am a different person" after a possible-duplicate notice.
+let SU_CONFIRM_DIFFERENT = false;
+async function suSubmit() {
   const membershipNumber = document.getElementById("su-membership").value.trim();
   const name = document.getElementById("su-name").value.trim();
   const password = document.getElementById("su-password").value;
@@ -2712,12 +2718,15 @@ document.getElementById("su-submit").addEventListener("click", async () => {
     return;
   }
   try {
+    const confirmDifferent = SU_CONFIRM_DIFFERENT;
+    SU_CONFIRM_DIFFERENT = false;
     const result = await api("/api/auth/signup", {
       method: "POST",
-      body: JSON.stringify({ membershipNumber, name, password, familyGroup, phone, claimCode, birthDate, gender, email, agreeTerms, memberType, relationshipToMain }),
+      body: JSON.stringify({ membershipNumber, name, password, familyGroup, phone, claimCode, birthDate, gender, email, agreeTerms, memberType, relationshipToMain, confirmDifferentPerson: confirmDifferent }),
     });
     CURRENT_SESSION = { type: "member", member: result.member };
     SESSION_EXPIRY_HANDLED = false;
+    pmStoreCredential(result.assignedLoginId || membershipNumber, password, name);
     document.getElementById("su-password").value = "";
     document.getElementById("su-claimcode").value = "";
     // Best-effort - reuses the same unique-nickname endpoint Member Profile
@@ -2755,11 +2764,77 @@ document.getElementById("su-submit").addEventListener("click", async () => {
     if (nicknameNote) showMsg(msg, nicknameNote.trim(), true);
     updateUIForSession();
   } catch (e) {
+    // This person already has an account on this club ID: show where to go
+    // instead of letting a second account be created.
+    if (e.data && (e.data.code === "already_registered" || e.data.code === "possible_duplicate")) {
+      showSignupDuplicate(e.data.accounts || [], membershipNumber, e.data.code === "possible_duplicate");
+      return;
+    }
     showMsg(msg, e.message, false);
   }
+}
+document.getElementById("su-form-fields").addEventListener("submit", (e) => {
+  e.preventDefault();
+  suSubmit();
 });
+function showSignupDuplicate(accounts, clubId, maybe) {
+  document.getElementById("su-msg").classList.remove("show");
+  document.getElementById("su-form-fields").classList.add("hidden");
+  const list = document.getElementById("su-dup-list");
+  list.innerHTML = accounts
+    .map((a) => {
+      const type = a.memberType === "follower" ? t("fpTypeFollower") : t("fpTypeMain");
+      return `<li><b>${escapeAttr(a.name)}</b> · ${escapeAttr(type)} · ${escapeAttr(t("dupLoginIdIs"))}: <bdi>${escapeAttr(a.loginId)}</bdi></li>`;
+    })
+    .join("");
+  const panel = document.getElementById("su-dup-panel");
+  panel.classList.remove("hidden");
+  document.getElementById("su-dup-title").textContent = t(maybe ? "dupMaybeTitle" : "dupTitle");
+  document.getElementById("su-dup-body").textContent = t(maybe ? "dupMaybeBody" : "dupBody");
+  document.getElementById("su-dup-continue").classList.toggle("hidden", !maybe);
+  document.getElementById("su-dup-continue").onclick = () => {
+    panel.classList.add("hidden");
+    document.getElementById("su-form-fields").classList.remove("hidden");
+    SU_CONFIRM_DIFFERENT = true;
+    suSubmit();
+  };
+  const first = accounts[0] ? accounts[0].loginId : clubId;
+  document.getElementById("su-dup-login").onclick = () => {
+    panel.classList.add("hidden");
+    document.getElementById("su-form-fields").classList.remove("hidden");
+    const li = document.getElementById("li-membership");
+    li.value = first;
+    li.scrollIntoView({ behavior: "smooth", block: "center" });
+    document.getElementById("li-password").focus();
+  };
+  document.getElementById("su-dup-forgot").onclick = () => openForgotPasswordModal("member");
+  document.getElementById("su-dup-back").onclick = () => {
+    panel.classList.add("hidden");
+    document.getElementById("su-form-fields").classList.remove("hidden");
+  };
+}
 
-document.getElementById("li-submit").addEventListener("click", async () => {
+// Offers the browser's own password manager (Google Password Manager / iCloud
+// Keychain / Edge etc.) the pair that just worked, so the next sign-in is one tap.
+// Safari and Firefox rely on the <form> submit instead - this call is Chromium-only.
+function pmStoreCredential(id, password, name) {
+  try {
+    if (id && password && window.PasswordCredential && navigator.credentials && navigator.credentials.store) {
+      Promise.resolve(navigator.credentials.store(new window.PasswordCredential({ id: String(id), password: String(password), name: name || String(id) }))).catch(() => {});
+    }
+  } catch (e) {
+    /* best effort only */
+  }
+}
+// Hidden username fields next to "new password" inputs let the manager pair the new
+// password with the right account.
+function pmFillUsernames() {
+  let id = "";
+  if (CURRENT_SESSION && CURRENT_SESSION.type === "member" && CURRENT_SESSION.member) id = CURRENT_SESSION.member.membershipNumber || "";
+  else if (CURRENT_SESSION && CURRENT_SESSION.type === "staff" && CURRENT_SESSION.staff) id = CURRENT_SESSION.staff.username || "";
+  document.querySelectorAll(".pm-user").forEach((el) => (el.value = id));
+}
+async function liSubmit() {
   const membershipNumber = document.getElementById("li-membership").value.trim();
   const password = document.getElementById("li-password").value;
   const msg = document.getElementById("li-msg");
@@ -2775,12 +2850,17 @@ document.getElementById("li-submit").addEventListener("click", async () => {
     });
     CURRENT_SESSION = { type: "member", member: result.member };
     SESSION_EXPIRY_HANDLED = false;
+    pmStoreCredential(membershipNumber, password, result.member && result.member.name);
     document.getElementById("li-password").value = "";
     msg.classList.remove("show");
     updateUIForSession();
   } catch (e) {
     showMsg(msg, e.message, false);
   }
+}
+document.getElementById("li-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  liSubmit();
 });
 
 // ------------------------------------------------------------- register --
@@ -6706,6 +6786,73 @@ function credsStart(numbers) {
       return { phone: r.phone || item.m.phone, text: waCredentialsMessage(r.name || item.m.name, r.membershipNumber, r.tempPassword, r.loginUrl) };
     },
   });
+}
+// ---- Admin > Members: members who asked for a new password by mobile number ----
+function rrWhen(iso) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString(currentLang === "ar" ? "ar-EG" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
+}
+function rrTypeText(r) {
+  return r.memberType === "follower" ? t("fpTypeFollower") + (r.relationshipToMain ? " - " + r.relationshipToMain : "") : t("fpTypeMain");
+}
+async function loadResetRequests() {
+  const list = document.getElementById("rr-list");
+  const count = document.getElementById("rr-count");
+  if (!list) return;
+  try {
+    const r = await api("/api/admin/reset-requests");
+    count.textContent = fmt(r.open.length);
+    count.classList.toggle("hidden", !r.open.length);
+    const rows = r.open.length
+      ? r.open
+          .map(
+            (q) => `<div class="rr-row" data-id="${q.id}">
+          <div class="rr-who"><b>${escapeAttr(q.name)}</b>
+            <span class="rr-meta">${escapeAttr(rrTypeText(q))} · ${escapeAttr(t("fpLoginIdWord"))}: <bdi>${escapeAttr(q.membershipNumber)}</bdi> · <bdi>${escapeAttr(q.phone)}</bdi><br>${escapeAttr(t("rrRequestedAt"))}: ${escapeAttr(rrWhen(q.createdAt))}</span></div>
+          <div class="rr-actions">
+            ${q.archived ? `<span class="rr-meta">${escapeAttr(t("rrArchived"))}</span>` : `<button type="button" class="roster-btn wa rr-send" data-id="${q.id}">${escapeAttr(t("rrSend"))}</button>`}
+            <button type="button" class="secondary small rr-dismiss" data-id="${q.id}">${escapeAttr(t("rrDismiss"))}</button>
+          </div></div>`
+          )
+          .join("")
+      : `<p class="hint-note">${escapeAttr(t("rrEmpty"))}</p>`;
+    const recent = r.recent.length
+      ? `<div class="rr-recent"><h3>${escapeAttr(t("rrRecent"))}</h3>${r.recent
+          .map((q) => `<div>${escapeAttr(q.name)} (<bdi>${escapeAttr(q.membershipNumber)}</bdi>) · ${escapeAttr(t(q.status === "done" ? "rrDone" : "rrDismissed"))} · ${escapeAttr(rrWhen(q.resolvedAt))}</div>`)
+          .join("")}</div>`
+      : "";
+    list.innerHTML = rows + recent;
+    const byId = new Map(r.open.map((q) => [String(q.id), q]));
+    list.querySelectorAll(".rr-send").forEach((b) => b.addEventListener("click", () => rrSend(byId.get(b.dataset.id))));
+    list.querySelectorAll(".rr-dismiss").forEach((b) => b.addEventListener("click", () => rrDismiss(byId.get(b.dataset.id))));
+  } catch (e) {
+    showMsg(document.getElementById("rr-msg"), e.message, false);
+  }
+}
+function rrSend(q) {
+  if (!q) return;
+  waQueueStart({
+    title: t("credsTitle"),
+    warn: t("credsWarn"),
+    items: [{ label: `${q.name} (${q.membershipNumber})`, q }],
+    async prepare(item) {
+      const r = await api(`/api/admin/members/${encodeURIComponent(item.q.membershipNumber)}/send-credentials`, {
+        method: "POST",
+        body: JSON.stringify({ replaceExisting: true }),
+      });
+      return { phone: r.phone || item.q.phone, text: waCredentialsMessage(r.name || item.q.name, r.membershipNumber, r.tempPassword, r.loginUrl) };
+    },
+    onClose: loadResetRequests,
+  });
+}
+async function rrDismiss(q) {
+  if (!q || !confirm(t("rrDismissConfirm"))) return;
+  try {
+    await api(`/api/admin/reset-requests/${q.id}/dismiss`, { method: "POST", body: "{}" });
+    loadResetRequests();
+  } catch (e) {
+    showMsg(document.getElementById("rr-msg"), e.message, false);
+  }
 }
 function credsStopTimer() {
   if (CREDS_TIMER) clearInterval(CREDS_TIMER);
@@ -10998,6 +11145,7 @@ document.getElementById("mp-cp-submit").addEventListener("click", async () => {
       body: JSON.stringify({ oldPassword, newPassword }),
     });
     showMsg(msg, t("okPasswordChanged"), true);
+    if (CURRENT_SESSION && CURRENT_SESSION.member) pmStoreCredential(CURRENT_SESSION.member.membershipNumber, newPassword, CURRENT_SESSION.member.name);
     document.getElementById("mp-cp-old").value = "";
     document.getElementById("mp-cp-new").value = "";
   } catch (e) {
@@ -11357,8 +11505,90 @@ function openForgotPasswordModal(type) {
     idInput.placeholder = "e.g. 10234";
     intro.textContent = t("forgotPasswordIntroMember");
   }
+  // Members start on the mobile-number screen; staff (and members who
+  // prefer their recovery PIN) get the PIN screen.
+  fpShowPane(type === "staff" ? "pin" : "phone");
+  document.getElementById("fp-phone").value = "";
+  document.querySelectorAll('input[name="fp-type"]').forEach((r) => (r.checked = false));
+  document.getElementById("fp-accounts").classList.add("hidden");
+  document.getElementById("fp-accounts").innerHTML = "";
+  const pm = document.getElementById("fp-phone-msg");
+  pm.textContent = "";
+  pm.classList.remove("show", "ok", "err");
+  document.getElementById("fp-use-phone-wrap").classList.toggle("hidden", type === "staff");
   document.getElementById("forgot-password-modal").classList.remove("hidden");
 }
+function fpShowPane(which) {
+  document.getElementById("fp-phone-pane").classList.toggle("hidden", which !== "phone");
+  document.getElementById("fp-pin-pane").classList.toggle("hidden", which !== "pin");
+}
+document.getElementById("fp-use-pin").addEventListener("click", (e) => {
+  e.preventDefault();
+  fpShowPane("pin");
+});
+document.getElementById("fp-use-phone").addEventListener("click", (e) => {
+  e.preventDefault();
+  fpShowPane("phone");
+});
+// Step 1: find every account on the typed mobile number (main + followers).
+async function fpFindAccounts() {
+  const phone = document.getElementById("fp-phone").value.trim();
+  const msg = document.getElementById("fp-phone-msg");
+  const box = document.getElementById("fp-accounts");
+  box.classList.add("hidden");
+  box.innerHTML = "";
+  if (phone.replace(/\D/g, "").length < 8) {
+    highlightMissingFields(["fp-phone"]);
+    showMsg(msg, t("errFillFields"), false);
+    return;
+  }
+  const typeEl = document.querySelector('input[name="fp-type"]:checked');
+  if (!typeEl) {
+    showMsg(msg, t("fpTypeRequired"), false);
+    return;
+  }
+  const memberType = typeEl.value;
+  try {
+    const r = await api("/api/auth/forgot-find", { method: "POST", body: JSON.stringify({ phone, memberType }) });
+    msg.classList.remove("show");
+    if (!r.accounts.length) {
+      showMsg(msg, t(r.notActivated ? "fpNotActivated" : r.wrongType ? "fpWrongType" : "fpNoAccount"), false);
+      return;
+    }
+    box.innerHTML =
+      `<p class="fp-pick-title">${escapeAttr(t("fpPickAccount"))}</p>` +
+      r.accounts
+        .map((a, i) => {
+          const type = a.memberType === "follower" ? t("fpTypeFollower") + (a.relationshipToMain ? " - " + a.relationshipToMain : "") : t("fpTypeMain");
+          return `<button type="button" class="fp-account" data-i="${i}" ${a.requested ? "disabled" : ""}>
+            <span><span class="fp-name">${escapeAttr(a.name)}</span><br><span class="fp-sub">${escapeAttr(type)} · ${escapeAttr(t("fpLoginIdWord"))}: <bdi>${escapeAttr(a.loginId)}</bdi></span></span>
+            <span class="fp-sub">${a.requested ? escapeAttr(t("fpRequestedTag")) : escapeAttr(t("btnAskCommittee"))}</span>
+          </button>`;
+        })
+        .join("");
+    box.classList.remove("hidden");
+    box.querySelectorAll(".fp-account").forEach((btn) => {
+      btn.addEventListener("click", () => fpAskCommittee(phone, memberType, r.accounts[Number(btn.dataset.i)]));
+    });
+  } catch (e) {
+    showMsg(msg, e.message, false);
+  }
+}
+// Step 2: the member picked their account - file the request.
+async function fpAskCommittee(phone, memberType, account) {
+  const msg = document.getElementById("fp-phone-msg");
+  try {
+    const r = await api("/api/auth/forgot-request", { method: "POST", body: JSON.stringify({ phone, memberType, membershipNumber: account.loginId }) });
+    document.querySelectorAll("#fp-accounts .fp-account").forEach((b) => (b.disabled = true));
+    showMsg(msg, t(r.already ? "fpRequestAlready" : "fpRequestSent").replace("{id}", account.loginId), true);
+  } catch (e) {
+    showMsg(msg, e.message, false);
+  }
+}
+document.getElementById("fp-find").addEventListener("click", fpFindAccounts);
+document.getElementById("fp-phone").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") fpFindAccounts();
+});
 function closeForgotPasswordModal() {
   document.getElementById("forgot-password-modal").classList.add("hidden");
 }
@@ -11409,6 +11639,7 @@ document.getElementById("fp-submit").addEventListener("click", async () => {
         body: JSON.stringify({ membershipNumber: id, pin, newPassword }),
       });
       CURRENT_SESSION = { type: "member", member: result.member };
+      pmStoreCredential(id, newPassword, result.member && result.member.name);
     }
     SESSION_EXPIRY_HANDLED = false;
     showMsg(msg, t("okPasswordReset"), true);

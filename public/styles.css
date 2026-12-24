@@ -2257,3 +2257,45 @@ button.primary.small { padding: 5px 12px; font-size: 0.78rem; margin-top: 0; }
 .tourn-pv-group { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 0.88rem; }
 .tourn-pv-how { margin-top: 10px; font-size: 0.85rem; }
 .tourn-pv-how summary { cursor: pointer; font-weight: 600; }
+
+/* ---- forgot password by mobile number ---- */
+.fp-accounts { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.fp-account { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: start; background: var(--card, #fff); border: 1px solid var(--border, #d9d9d9); border-radius: 10px; padding: 10px 12px; cursor: pointer; font: inherit; color: inherit; }
+.fp-account:hover:not(:disabled) { border-color: var(--red); }
+.fp-account:disabled { opacity: 0.6; cursor: default; }
+.fp-account .fp-name { font-weight: 600; }
+.fp-account .fp-sub { font-size: 0.78rem; color: var(--muted); }
+.fp-pick-title { font-size: 0.85rem; font-weight: 600; margin: 4px 0 0; }
+/* ---- already-registered notice on sign-up ---- */
+.su-dup { border: 1px solid var(--red); border-radius: 10px; padding: 14px; margin-top: 12px; }
+.su-dup h3 { margin: 0 0 6px; color: var(--red); }
+.su-dup-list { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 4px; font-size: 0.88rem; }
+.su-dup-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+/* ---- admin: password requests ---- */
+.rr-count { display: inline-block; min-width: 1.4em; padding: 0 7px; border-radius: 999px; background: var(--red); color: #fff; font-size: 0.75rem; line-height: 1.5; text-align: center; vertical-align: middle; }
+.rr-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 10px 0; border-top: 1px solid var(--border, #e3e3e3); }
+.rr-row:first-child { border-top: 0; }
+.rr-who { min-width: 220px; flex: 1 1 240px; }
+.rr-who b { display: block; }
+.rr-meta { font-size: 0.78rem; color: var(--muted); }
+.rr-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.rr-recent { margin-top: 14px; font-size: 0.82rem; color: var(--muted); }
+.rr-recent h3 { font-size: 0.85rem; margin: 0 0 4px; }
+.fp-type { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 4px 0 10px; }
+.fp-type label { display: flex; align-items: center; gap: 6px; font-weight: 400; }
+/* username field kept only so password managers can pair it with a new password */
+.pm-user { position: absolute; inset-inline-start: -9999px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.fp-type label { flex-direction: row; width: auto; margin: 0; }
+.fp-type input[type="radio"] { width: auto; margin: 0; flex: none; }
+/* ---- passkeys (Face ID / fingerprint) ---- */
+.pk-login { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 8px; }
+.pk-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.pk-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border: 1px solid var(--border, #d9d9d9); border-radius: 10px; }
+.pk-item .pk-name { font-weight: 600; }
+.pk-item .pk-sub { font-size: 0.78rem; color: var(--muted); }
+.pk-empty { font-size: 0.85rem; color: var(--muted); margin: 6px 0 10px; }
+.pk-sep { border: 0; border-top: 1px solid var(--border, #e3e3e3); margin: 18px 0 12px; }
+.pk-offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 16px; margin-bottom: 14px; border: 1px solid var(--gold, #c9a227); border-radius: 12px; background: #fbf7ee; }
+.pk-offer-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 260px; font-size: 0.88rem; }
+.pk-offer-actions { display: flex; gap: 8px; }
+.pk-offer .msg { flex-basis: 100%; }
