@@ -108,6 +108,7 @@ function jyRender() {
         <div class="jy-dim jy-small">${jyEsc(t("jyStreakBest"))}: ${d.streak.best} · ${jyEsc(t("jyStreakHint"))}</div></div>
       </div>
     </div>
+    ${typeof nsJourneyCard === "function" ? nsJourneyCard(d.attendance) : ""}
     <div class="card">
       <h2>${jyEsc(t("jySportsTitle"))}</h2>
       <p class="hint-note">${jyEsc(t("jySportsHint"))}</p>

@@ -2206,3 +2206,26 @@ button.primary.small { padding: 5px 12px; font-size: 0.78rem; margin-top: 0; }
 .chm-who { min-width: 0; overflow-wrap: anywhere; }
 .chm-table td, .chm-table th { vertical-align: top; white-space: normal; }
 @media (max-width: 560px) { .jy-rec { grid-template-columns: repeat(2, 1fr); } .jy-sports { grid-template-columns: 1fr; } .jy-badges { grid-template-columns: repeat(2, 1fr); } }
+
+/* ===== Attendance rules ===== */
+.ns-box { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin: 0 0 12px; background: #fff; }
+.ns-box.ns-blocked { background: #fdeceb; border-color: #e7a6a1; color: #7a1616; font-weight: 600; }
+.ns-box.ns-warn { background: #fff6e0; border-color: #e6c870; color: #6b4e00; }
+.ns-box.ns-confirm { background: #eef5ff; border-color: #a9c6ef; }
+.ns-confirm-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding-top: 8px; margin-top: 8px; border-top: 1px solid rgba(0,0,0,0.08); }
+.ns-confirm-main { flex: 1 1 220px; min-width: 0; }
+.ns-confirm-btns { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ns-chip { font-size: 0.72rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; vertical-align: middle; margin-inline-start: 8px; }
+.ns-chip-ok { background: #dcf3e4; color: #14633a; }
+.ns-chip-warning { background: #fff0c7; color: #6b4e00; }
+.ns-chip-blocked { background: #fbe0dd; color: #9b1c1c; }
+.ns-reg-note { font-size: 0.8rem; color: var(--muted); margin: 10px 0 0; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 8px; }
+.ns-rules-body { max-height: 52vh; overflow-y: auto; border: 1px solid rgba(0,0,0,0.12); border-radius: 8px; padding: 10px 14px; margin: 10px 0; font-size: 0.9rem; line-height: 1.6; }
+.ns-rules-lang ul { margin: 0; padding-inline-start: 20px; }
+.ns-rules-lang li { margin: 6px 0; }
+.ns-rules-sep { border: none; border-top: 2px solid var(--border); margin: 14px 0; }
+.nsa-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-top: 8px; }
+.nsa-grid label { font-size: 0.8rem; }
+.nsa-toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.nsa-toolbar input { flex: 1 1 220px; }
+#nsa-list td, #nsa-log td, #nsa-blocked td { vertical-align: top; }

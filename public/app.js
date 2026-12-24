@@ -393,6 +393,7 @@ function switchTab(view) {
   // it here too means opening (or returning to) the tab always reflects
   // whatever event is currently selected, default or not.
   if (view === "committee") loadCommittee();
+  if ((view === "register" || view === "mypoints" || view === "journey") && typeof nsRefresh === "function") nsRefresh();
   if (view === "journey" && typeof jyLoad === "function") jyLoad();
   if (view === "champions" && typeof chmLoad === "function") chmLoad();
   if (view === "scan") loadCheckinRoster();
@@ -494,6 +495,7 @@ function setLang(lang) {
   renderCommitteeAdminList();
   renderReports();
   if (typeof jyRerender === "function") jyRerender();
+  if (typeof nsRerender === "function") nsRerender();
   if (typeof chmRerender === "function") chmRerender();
   renderAgeReportBuilder();
   if (RB && RB.meta) rbEnsure().catch(() => {});
@@ -600,6 +602,7 @@ function applySettingsToUI() {
   const toggle = document.getElementById("settings-points-visible");
   if (toggle) toggle.checked = show;
   applyThemeToUI();
+  if (typeof nsOnSettings === "function") nsOnSettings();
   applyLandingPageToUI();
   populateTermsAdminForm();
   // Committee tier titles are admin-editable data on SETTINGS (see
@@ -1517,6 +1520,7 @@ function updateUIForSession() {
   }
 
   applyMaybeShowTermsGate();
+  if (typeof nsOnSession === "function") nsOnSession();
   applyMaybeShowMustChangePasswordGate();
   if (typeof usAfterSession === "function") usAfterSession();
   applyMaybeShowDetailsConfirmGate();
@@ -2539,7 +2543,7 @@ function updateRegEventSummary() {
     <dl class="reg-sum-rows">${rows
       .map(([k, v, raw]) => `<dt>${escapeAttr(k)}</dt><dd>${raw ? v : escapeAttr(v)}</dd>`)
       .join("")}</dl>
-    ${isEventFull(ev) ? `<p class="reg-sum-full">${escapeAttr(t("regEventFullNote"))}</p>` : ""}`;
+    ${isEventFull(ev) ? `<p class="reg-sum-full">${escapeAttr(t("regEventFullNote"))}</p>` : ""}${typeof nsRegNote === "function" ? nsRegNote() : ""}`;
   const btn = document.getElementById("reg-submit");
   if (btn) btn.textContent = t(isEventFull(ev) ? "btnJoinWaitlistCard" : "btnConfirmRegistration");
 }
@@ -2949,7 +2953,7 @@ async function submitRegistrations(eventId, attendees, joinWaitlist, team) {
       entries.push({
         ok: false,
         label: att.label,
-        error: e.data && e.data.code === "registration_not_open" ? t("regNotOpenYet") : lg("mapRegError", e) || e.message,
+        error: e.data && e.data.code === "registration_not_open" ? t("regNotOpenYet") : (typeof nsErrorText === "function" && nsErrorText(e)) || lg("mapRegError", e) || e.message,
         data: e.data,
       });
     }
@@ -3369,7 +3373,8 @@ async function loadMyRegistrations() {
           </div>
           <div class="myreg-actions">
             ${!finished && committeeWaHref(`${attendee} — ${r.event ? bilingual(r.event.nameEn, r.event.nameAr) : ""} (${evDate})`) ? `<a class="roster-btn wa small committee-wa" href="${escapeAttr(committeeWaHref(`${attendee} — ${r.event ? bilingual(r.event.nameEn, r.event.nameAr) : ""} (${evDate})`))}" target="_blank" rel="noopener">${escapeAttr(t("btnMessageCommitteeWaShort"))}</a>` : ""}
-            <button type="button" class="danger small myreg-cancel-btn" data-reg-id="${r.id}">${escapeAttr(t("btnCancelRegistration"))}</button>
+            ${typeof nsRegRowExtras === "function" ? nsRegRowExtras(r, finished) : ""}
+            ${typeof nsCancelLocked === "function" && nsCancelLocked(r) ? `<span class="hint-note" style="margin:0;max-width:220px;">${escapeAttr(t("nsCancelLockedShort"))}</span>` : `<button type="button" class="danger small myreg-cancel-btn" data-reg-id="${r.id}">${escapeAttr(t("btnCancelRegistration"))}</button>`}
           </div>
         </div>
         ${r.rankingCategories && !r.waitlisted ? `<div class="my-reg-cats" data-reg-id="${r.id}">
@@ -3381,6 +3386,7 @@ async function loadMyRegistrations() {
         ${canViewQr ? `<div class="qr-entry" id="myreg-qr-${r.id}"><h4>${escapeAttr(t("qrTitle"))}</h4><img src="${r.qrDataUrl}" alt="QR code" /><p class="note">${escapeAttr(t("qrReminderNote"))}</p></div>` : ""}`;
       })
       .join("");
+    if (typeof nsRefresh === "function") nsRefresh();
     wrap.querySelectorAll(".myreg-cancel-btn").forEach((btn) => {
       btn.addEventListener("click", () => cancelMyRegistration(Number(btn.dataset.regId)));
     });
@@ -3418,7 +3424,7 @@ async function cancelMyRegistration(regId) {
     await loadMyBalance();
     if (result.promoted) alert(t("cancelRegistrationPromotedNote"));
   } catch (e) {
-    alert(e.message);
+    alert((typeof nsErrorText === "function" && nsErrorText(e)) || e.message);
   }
 }
 
@@ -4174,6 +4180,7 @@ function switchAdminTab(tabKey) {
   if (tabKey === "security" && typeof scLoad === "function") scLoad();
   if (tabKey === "members") loadBirthdays();
   if (tabKey === "points") loadPointsStart();
+  if (tabKey === "noshow" && typeof nsAdminLoad === "function") nsAdminLoad();
   if (tabKey === "messages") {
     loadChatThreadsList();
     loadInquiriesList();
