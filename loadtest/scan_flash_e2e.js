@@ -133,6 +133,8 @@ const FAKE_DETECTOR = () => {
     ok(r.kind === "fail" && r.word === "FAILED" && r.detail.length > 3, "unknown code -> FAILED with the error", r);
     ok((await page.evaluate(() => window.__osc)) > osc0, "buzz on FAILED");
     // network drop -> TRY AGAIN, then the same QR passes once the network is back
+    // (this phone has no saved offline list in this test, so a dropped network gives TRY AGAIN - with a list it would be saved offline, see offline_scan_ui_e2e.js)
+    await page.evaluate(() => { OFF_PACK = null; });
     let abort = true;
     await page.route("**/api/checkin", (route) => (abort ? route.abort() : route.continue()));
     r = await present(page, qr("Scan Chris"));
