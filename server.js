@@ -4628,6 +4628,29 @@ app.get("/api/community-stats", (req, res) => {
 });
 
 // -------------------------------------------------------------------------
+// MY JOURNEY (private, per member) + CHAMPIONS (public)
+// -------------------------------------------------------------------------
+// Everything is computed from the registrations, check-ins and tournament
+// results on every request (see journey.js) - nothing extra is stored except
+// the member's own "show me on the Champions page" switch.
+const Journey = require("./journey");
+function journeyDeps() {
+  return { registrationPoints, tournamentEntrants, tournamentIsGenerated, publicDisplayName, eventEndDate, todayStr };
+}
+app.get("/api/me/journey", requireMember, (req, res) => {
+  res.json(Journey.journeyFor(req.db, req.member, journeyDeps()));
+});
+app.post("/api/me/champions-visibility", requireMember, (req, res) => {
+  const db = req.db;
+  db.members[req.member.membershipNumber].hideFromChampions = req.body.hidden === true;
+  writeDb(db);
+  res.json({ hideFromChampions: db.members[req.member.membershipNumber].hideFromChampions });
+});
+app.get("/api/champions", (req, res) => {
+  res.json(Journey.championsFor(readDb(), journeyDeps()));
+});
+
+// -------------------------------------------------------------------------
 // TERMS & CONDITIONS
 // -------------------------------------------------------------------------
 // Bilingual text a member must accept - at sign-up, and again whenever the
