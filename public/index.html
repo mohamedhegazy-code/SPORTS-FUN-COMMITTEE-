@@ -614,6 +614,17 @@
 
     <div id="scan-panel" class="hidden">
       <div class="card us-mini2fa hidden" id="us-mini2fa"></div>
+      <div class="scan-net on" id="scan-net" role="status" aria-live="polite">
+        <div class="sn-line">
+          <span class="sn-dot" aria-hidden="true"></span>
+          <span class="sn-text" id="scan-net-text"></span>
+          <button type="button" class="secondary sn-btn hidden" id="scan-net-sync" data-i18n="scanNetSyncNow">Send saved scans now</button>
+          <button type="button" class="secondary sn-btn" id="scan-net-pack" data-i18n="scanNetUpdateList">Update offline list</button>
+        </div>
+        <div class="sn-queue hidden" id="scan-net-queue"></div>
+        <div class="sn-note hidden" id="scan-net-note"></div>
+        <div class="scan-net-report hidden" id="scan-net-report"></div>
+      </div>
       <div class="card">
         <h2 data-i18n="scanTitle">Scan a member's entry QR code</h2>
         <p style="color:var(--muted);font-size:0.85rem;" data-i18n="scanIntro">Point the camera at the member's QR code. Points are awarded automatically the moment a code is confirmed.</p>
@@ -2299,6 +2310,7 @@
 
 <script src="i18n.js"></script>
 <script src="jsQR.js"></script>
+<script src="offline.js"></script>
 <script src="app.js"></script>
 <script src="league.js"></script>
 <script src="awards.js"></script>

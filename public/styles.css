@@ -2117,3 +2117,21 @@ html[dir="rtl"] .us-table tr.sev-high td:first-child { box-shadow: inset -3px 0 
 .us-mini2fa { padding: 12px 16px; }
 .us-mini2fa .us-head { align-items: center; }
 button.primary.small { padding: 5px 12px; font-size: 0.78rem; margin-top: 0; }
+
+/* ---- offline gate scanner: connection status bar ---- */
+.scan-net { border: 1px solid var(--border); border-inline-start-width: 6px; border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; background: var(--card, #fff); }
+.scan-net.on { border-inline-start-color: #1e8e3e; }
+.scan-net.off { border-inline-start-color: #c0392b; background: rgba(192, 57, 43, 0.07); }
+.scan-net.warn { border-inline-start-color: #e0a100; }
+.scan-net .sn-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.scan-net .sn-dot { width: 11px; height: 11px; border-radius: 50%; background: #1e8e3e; flex: none; }
+.scan-net.off .sn-dot { background: #c0392b; }
+.scan-net.warn .sn-dot { background: #e0a100; }
+.scan-net .sn-text { font-weight: 700; flex: 1 1 200px; overflow-wrap: anywhere; }
+.scan-net .sn-btn { padding: 6px 12px; font-size: 0.85rem; }
+.scan-net .sn-queue { margin-top: 6px; font-weight: 700; color: #a15c00; }
+.scan-net .sn-note { margin-top: 6px; color: #c0392b; font-size: 0.9rem; }
+.scan-net-report { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); font-size: 0.92rem; }
+.scan-net-report .snr-head { font-weight: 700; margin-bottom: 4px; }
+.scan-net-report ul { margin: 4px 0 8px; padding-inline-start: 20px; }
+.scan-net .hidden, .scan-net-report.hidden { display: none; }

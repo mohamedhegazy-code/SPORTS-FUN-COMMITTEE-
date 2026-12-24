@@ -1272,8 +1272,17 @@ async function checkSession() {
     const data = await api("/api/auth/me");
     CURRENT_SESSION = data;
     SESSION_EXPIRY_HANDLED = false;
+    OFF_LINK_DOWN = false;
   } catch (e) {
-    CURRENT_SESSION = null;
+    // No connection at all (not "you are signed out"): a gate account that signed in on this phone keeps working
+    // from the saved list, so the scanner opens at a venue with no signal.
+    const cached = offIsNetErr(e) ? offCachedSession() : null;
+    if (cached) {
+      OFF_LINK_DOWN = true;
+      CURRENT_SESSION = cached;
+    } else {
+      CURRENT_SESSION = null;
+    }
   }
   updateUIForSession();
   await refreshStaffEventScope();
@@ -1516,6 +1525,7 @@ function updateUIForSession() {
     clearIdleTimers();
     hideIdleWarning();
   }
+  offSessionChanged(); // offline scanner: remember the gate sign-in, keep the saved list fresh, send saved scans
 }
 
 document.getElementById("session-logout").addEventListener("click", async () => {
@@ -1588,6 +1598,13 @@ function showIdleWarning() {
 // member/staff/admin could be looking at (mirrors handleSessionExpired()'s
 // pattern above for a stale/expired session).
 async function performIdleLogout() {
+  // A gate phone that is offline, or still holds scans it has not sent, must not sign itself out: it could not
+  // sign back in without a connection. The clock simply starts again.
+  if (offIsStaffSession() && (offPreferOffline() || offQueue().length)) {
+    hideIdleWarning();
+    scheduleIdleTimers();
+    return;
+  }
   hideIdleWarning();
   clearIdleTimers();
   try {
@@ -11478,16 +11495,34 @@ async function handleScannedCode(data) {
   SCAN_BUSY = true;
   SCAN_LAST = { code: data, until: Date.now() + SCAN_SAME_MS, retry: false };
   const resultMsg = document.getElementById("scan-result-msg");
+  // Every scan carries its own id: if the answer is lost on a weak signal and the scan is kept for later,
+  // sending it again is recognised as the same scan (not "already checked in").
+  const scanRef = offNewRef();
   try {
-    const res = await fetch("/api/checkin", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": getCsrfToken() },
-      body: JSON.stringify({ code: data }),
-    });
+    // Known to have no connection: decide from the list saved on this phone straight away (no waiting).
+    if (offPreferOffline() && OFF_PACK) {
+      offScanFallback(data, scanRef);
+      return;
+    }
+    const ctrl = new AbortController();
+    const to = setTimeout(() => ctrl.abort(), OFF_FETCH_MS);
+    let res;
+    try {
+      res = await fetch("/api/checkin", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": getCsrfToken() },
+        body: JSON.stringify({ code: data, ref: scanRef }),
+        signal: ctrl.signal,
+      });
+    } finally {
+      clearTimeout(to);
+    }
+    OFF_LINK_DOWN = false;
     let result = {};
     try { result = await res.json(); } catch (e) { /* no body */ }
     const who = result.attendeeName || (result.member ? result.member.name : "");
+    if (res.ok || (res.status === 409 && result.checkedInAt)) offMarkInByCode(data, result.checkedInAt);
     if (res.ok) {
       const time = result.checkedInAt ? new Date(result.checkedInAt).toLocaleString() : "";
       showMsg(resultMsg, `${result.attendeeName} — ${t("scanSuccess")} ${time} (+${fmt(result.pointsAwarded)} ${t("scanPointsAwarded")})`, true);
@@ -11510,9 +11545,16 @@ async function handleScannedCode(data) {
       showScanFlash("fail", "", why);
     }
   } catch (e) {
-    SCAN_LAST = { code: data, until: Date.now() + 1500, retry: true };
-    showMsg(resultMsg, t("scanRetryDetail"), false);
-    showScanFlash("retry", "", t("scanRetryDetail"));
+    // No answer from the server (no signal / too slow): use the list saved on this phone, or ask to show the QR again.
+    OFF_LINK_DOWN = true;
+    offRenderStatus();
+    if (OFF_PACK) {
+      offScanFallback(data, scanRef);
+    } else {
+      SCAN_LAST = { code: data, until: Date.now() + 1500, retry: true };
+      showMsg(resultMsg, t("scanOffNoList"), false);
+      showScanFlash("retry", "", t("scanOffNoList"));
+    }
   } finally {
     SCAN_BUSY = false; // the scanner reads the next QR straight away - no fixed waiting time
   }
@@ -11545,12 +11587,26 @@ async function loadCheckinRoster(preserveMsg) {
     loadCheckinTournPanel();
     return;
   }
+  // No connection: the list saved on this phone (see offline.js). Check-ins made from it are kept and sent later.
+  const showSaved = () => {
+    OFF_ROSTER_MODE = true;
+    CHECKIN_ROSTER = offRosterRows(eventId);
+    renderCheckinRoster();
+    const note = document.getElementById("checkin-roster-msg");
+    if (note) showMsg(note, t("scanOffRosterNote"), true);
+    const tp = document.getElementById("checkin-tourn-panel");
+    if (tp) tp.classList.add("hidden");
+  };
+  if (OFF_PACK && offPreferOffline()) { showSaved(); return; }
   wrap.innerHTML = `<p style="color:var(--muted);">${escapeAttr(t("loading"))}</p>`;
   try {
-    CHECKIN_ROSTER = await api("/api/staff/events/" + eventId + "/roster");
+    CHECKIN_ROSTER = await api("/api/staff/events/" + eventId + "/roster", { signal: offTimeoutSignal(OFF_FETCH_MS + 4000) });
+    OFF_ROSTER_MODE = false;
+    OFF_LINK_DOWN = false;
     renderCheckinRoster();
     loadCheckinTournPanel();
   } catch (e) {
+    if (offIsNetErr(e) && OFF_PACK) { OFF_LINK_DOWN = true; offRenderStatus(); showSaved(); return; }
     wrap.innerHTML = `<p class="msg err show">${escapeAttr(e.message)}</p>`;
   }
 }
@@ -11564,7 +11620,7 @@ function renderCheckinRoster() {
   const query = (document.getElementById("checkin-search").value || "").trim().toLowerCase();
   // Cancelling someone's registration is for Admin and Tournament Manager
   // logins only - gate-only staff just check people in.
-  const canCancel = !!(CURRENT_SESSION && CURRENT_SESSION.type === "staff" && ["admin", "tournament"].includes(CURRENT_SESSION.staff.role));
+  const canCancel = !OFF_ROSTER_MODE && !!(CURRENT_SESSION && CURRENT_SESSION.type === "staff" && ["admin", "tournament"].includes(CURRENT_SESSION.staff.role));
   wrap.innerHTML = rosterTableHtml(CHECKIN_ROSTER, query, document.getElementById("checkin-event-select").value, canCancel);
 }
 // Direct WhatsApp "click to chat" - the official wa.me URL scheme, not the
@@ -12037,14 +12093,27 @@ document.getElementById("checkin-roster-wrap").addEventListener("click", async (
   if (!btn) return;
   btn.disabled = true;
   const msg = document.getElementById("checkin-roster-msg");
+  const regId = Number(btn.dataset.checkinReg);
+  const ref = offNewRef(); // same id online and in the saved copy, so a lost answer is never counted twice
+  // Saves the check-in on this phone when there is no connection (it is sent when the signal returns).
+  const saveOffline = () => {
+    const r = offQueueManual(regId, ref);
+    showMsg(msg, r.msg, r.ok);
+    CHECKIN_ROSTER = offRosterRows(document.getElementById("checkin-event-select").value);
+    renderCheckinRoster();
+  };
+  if (OFF_ROSTER_MODE || (OFF_PACK && offPreferOffline())) { saveOffline(); return; }
   try {
     const result = await api("/api/checkin/manual", {
       method: "POST",
-      body: JSON.stringify({ registrationId: Number(btn.dataset.checkinReg) }),
+      body: JSON.stringify({ registrationId: regId, ref }),
+      signal: offTimeoutSignal(OFF_FETCH_MS + 2000),
     });
+    offMarkIn(regId, result.checkedInAt);
     showMsg(msg, `${result.attendeeName} — ${t("scanSuccess")} (+${fmt(result.pointsAwarded)} ${t("scanPointsAwarded")})`, true);
     await loadCheckinRoster(true);
   } catch (err) {
+    if (offIsNetErr(err) && OFF_PACK) { OFF_LINK_DOWN = true; OFF_ROSTER_MODE = true; offRenderStatus(); saveOffline(); return; }
     showMsg(msg, err.message, false);
     btn.disabled = false;
   }
@@ -12422,9 +12491,10 @@ for (const [wrapId, getCtx] of [
 (async function init() {
   applyI18n();
   await loadSettings();
-  await loadEvents();
-  await loadLadder();
+  try { await loadEvents(); } catch (e) { /* no connection: the saved event list or the offline list is used */ }
+  try { await loadLadder(); } catch (e) { /* same */ }
   await checkSession();
+  offEnsureEventSelect();
 })();
 
 
