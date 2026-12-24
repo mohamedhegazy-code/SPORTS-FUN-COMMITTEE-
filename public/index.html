@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="referrer" content="same-origin" />
 <title>MyAhlawy — Online Registration &amp; Points</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -21,6 +22,16 @@
     </div>
   </div>
   <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+    <div id="nf-wrap" class="nf-wrap hidden">
+      <button class="nf-bell" id="nf-bell" type="button" aria-haspopup="true" aria-expanded="false">
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" width="18" height="18"><path d="M10 2.8c-2.6 0-4.4 2-4.4 4.6v2.3c0 .9-.4 1.7-1 2.4l-.8.9h12.4l-.8-.9c-.6-.7-1-1.5-1-2.4V7.4c0-2.6-1.8-4.6-4.4-4.6z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8.2 15.6a1.9 1.9 0 0 0 3.6 0" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span id="nf-badge" class="nf-badge hidden">0</span>
+      </button>
+      <div id="nf-panel" class="nf-panel hidden" role="dialog">
+        <div class="nf-head"><b id="nf-head-title" data-i18n="nfTitle">Notifications</b><button class="secondary small" id="nf-markall" type="button" data-i18n="nfMarkAll">Mark all as read</button></div>
+        <div id="nf-list" class="nf-list"></div>
+      </div>
+    </div>
     <div id="session-badge" class="hidden" style="font-size:0.82rem;color:#fff;display:flex;align-items:center;gap:8px;">
       <span id="session-badge-text"></span>
       <button class="secondary" id="session-logout" style="padding:4px 10px;font-size:0.78rem;" data-i18n="btnLogout">Log out</button>
@@ -53,6 +64,12 @@
   <div id="age-reminder" class="age-reminder hidden" role="status">
     <span id="age-reminder-text"></span>
     <button class="secondary" id="age-reminder-btn" type="button" data-i18n="ageReminderBtn">Complete now</button>
+  </div>
+
+  <!-- Gentle nudge for members without an email address -->
+  <div id="email-reminder" class="age-reminder hidden" role="status">
+    <span data-i18n="nfBannerText">Add your email address to get event reminders and to reset your password yourself.</span>
+    <span class="er-btns"><button class="secondary" id="email-reminder-btn" type="button" data-i18n="nfBannerBtn">Add email</button><button class="secondary" id="email-reminder-later" type="button" data-i18n="nfBannerLater">Not now</button></span>
   </div>
 
   <!-- ============================= EVENTS (landing page) ============================= -->
@@ -566,6 +583,28 @@
         <button class="primary" id="mp-pin-save" data-i18n="btnSaveSecretCode">Save secret code</button>
       </div>
       <div class="msg" id="mp-pin-msg"></div>
+
+      <hr class="pk-sep" />
+      <div id="nf-settings-card">
+        <h3 style="margin-top:4px;" data-i18n="nfSetTitle">Email &amp; notifications</h3>
+        <p style="color:var(--muted);font-size:0.85rem;" data-i18n="nfSetIntro">Every message also appears under the bell at the top of the page. Choose which ones are also emailed to you.</p>
+        <p class="hint-note" id="nf-email-status"></p>
+        <label class="required-label" for="nf-email-input" data-i18n="nfSetEmailLabel">Your email address</label>
+        <input id="nf-email-input" type="email" autocomplete="email" autocapitalize="off" />
+        <div id="nf-email-pw-wrap">
+          <label class="required-label" for="nf-email-pw" data-i18n="fieldCurrentPasswordConfirm">Current password (to confirm it's you)</label>
+          <input id="nf-email-pw" type="password" autocomplete="current-password" />
+        </div>
+        <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;">
+          <button class="primary" id="nf-email-save" type="button" data-i18n="nfSetSaveEmail">Save email address</button>
+        </div>
+        <div class="msg" id="nf-email-msg"></div>
+        <label class="checkbox-row" style="margin-top:12px;"><input type="checkbox" id="nf-sw-events" checked /> <span data-i18n="nfSetEvents">Event emails</span></label>
+        <label class="checkbox-row"><input type="checkbox" id="nf-sw-ann" checked /> <span data-i18n="nfSetAnn">Committee announcements</span></label>
+        <p class="hint-note" data-i18n="nfSetSecurity">Security messages are always emailed.</p>
+        <p class="hint-note hidden" id="nf-off-note" data-i18n="nfSetOff">Email sending is not switched on yet.</p>
+        <div class="msg" id="nf-sw-msg"></div>
+      </div>
     </div>
   </section>
 
@@ -1572,6 +1611,30 @@
       </div>
 
       <div class="admin-tab-panel hidden evt-tab-only" data-admin-panel="messages" data-module="messages">
+        <div class="card admin-full-only" id="an-card">
+          <h2><svg class="card-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 8.5v3l9 4V4.5l-9 4zM12 7.5c1.8.4 3 1.4 3 2.5s-1.2 2.100-3 2.500M5 12v3.500" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg><span data-i18n="anTitle">Announcement to members</span></h2>
+          <p style="color:var(--muted);font-size:0.85rem;" data-i18n="anIntro">Write once: every member sees it under the bell, and members with an email address also get it by email.</p>
+          <label for="an-audience" data-i18n="anAudience">Send to</label>
+          <select id="an-audience"><option value="all" data-i18n="anAudAll">All members</option><option value="event" data-i18n="anAudEvent">Members registered for one event</option></select>
+          <select id="an-event" class="hidden"></select>
+          <label for="an-title-ar" data-i18n="anTitleAr">Title (Arabic)</label>
+          <input id="an-title-ar" maxlength="120" dir="rtl" />
+          <label for="an-body-ar" data-i18n="anBodyAr">Message (Arabic)</label>
+          <textarea id="an-body-ar" rows="3" maxlength="2000" dir="rtl"></textarea>
+          <label for="an-title-en" data-i18n="anTitleEn">Title (English)</label>
+          <input id="an-title-en" maxlength="120" dir="ltr" />
+          <label for="an-body-en" data-i18n="anBodyEn">Message (English)</label>
+          <textarea id="an-body-en" rows="3" maxlength="2000" dir="ltr"></textarea>
+          <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;">
+            <button class="secondary" id="an-check" type="button" data-i18n="anCheck">Check who will receive it</button>
+            <button class="primary" id="an-send" type="button" data-i18n="anSend">Send announcement</button>
+          </div>
+          <p class="hint-note" id="an-preview"></p>
+          <div class="msg" id="an-msg"></div>
+          <p class="hint-note" id="an-limit"></p>
+          <h3 style="margin-top:14px;" data-i18n="anHistory">Recent announcements</h3>
+          <div id="an-history" class="an-history"></div>
+        </div>
         <div class="card">
           <h2><svg class="card-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 4.5h14v9H8.5L4.5 16.5v-3H3v-9z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span data-i18n="adminChatTitle">Member support chat</span></h2>
           <p style="color:var(--muted);font-size:0.85rem;" data-i18n="adminChatIntro">Messages from members land here. Pick a conversation to read and reply.</p>
@@ -2187,6 +2250,25 @@
   </div>
 </div>
 
+<!-- Password reset from the emailed link (?reset=TOKEN): opened by notify.js -->
+<div class="modal-overlay hidden" id="reset-token-modal" style="z-index:212;">
+  <div class="modal-box" style="max-width:460px;">
+    <button class="modal-close" id="rs-close" type="button" aria-label="Close">&times;</button>
+    <h2 data-i18n="rsTitle">Choose a new password</h2>
+    <p class="hint-note" id="rs-who"></p>
+    <div id="rs-form">
+      <input type="text" class="pm-user" id="rs-user" tabindex="-1" aria-hidden="true" autocomplete="username" />
+      <label class="required-label" for="rs-new" data-i18n="fieldNewPassword">New password</label>
+      <input id="rs-new" type="password" autocomplete="new-password" placeholder="At least 6 characters" />
+      <label class="required-label" for="rs-new2" data-i18n="rsNew2">Repeat the new password</label>
+      <input id="rs-new2" type="password" autocomplete="new-password" />
+      <button class="primary" id="rs-submit" type="button" data-i18n="rsSubmit">Save new password</button>
+    </div>
+    <div class="msg" id="rs-msg"></div>
+    <button class="primary hidden" id="rs-login" type="button" data-i18n="btnHeaderLogin">Log In</button>
+  </div>
+</div>
+
 <!-- Dashboard card details: one shared window opened by any clickable number tile
      (Admin > Overview, Event dashboard strip, Management dashboard). Filled by
      openDetailModal() in app.js. Closes with the X, the Close button, Esc, or a click outside. -->
@@ -2531,6 +2613,7 @@
 <script src="noshow.js"></script>
 <script src="passkey.js"></script>
 <script src="alerts-admin.js"></script>
+<script src="notify.js"></script>
 <script src="league.js"></script>
 <script src="awards.js"></script>
 <script src="sim.js"></script>

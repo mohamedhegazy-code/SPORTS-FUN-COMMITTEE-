@@ -497,6 +497,7 @@ function setLang(lang) {
   if (typeof jyRerender === "function") jyRerender();
   if (typeof nsRerender === "function") nsRerender();
   if (typeof pkRerender === "function") pkRerender();
+  if (typeof nfRerender === "function") nfRerender();
   if (typeof chmRerender === "function") chmRerender();
   renderAgeReportBuilder();
   if (RB && RB.meta) rbEnsure().catch(() => {});
@@ -1393,6 +1394,7 @@ function updateUIForSession() {
   pmFillUsernames();
   updateSessionBadge();
   renderAgeReminder();
+  if (typeof nfSessionChanged === "function") nfSessionChanged();
   const isMember = CURRENT_SESSION && CURRENT_SESSION.type === "member";
   const isStaff = CURRENT_SESSION && CURRENT_SESSION.type === "staff";
   const isAdmin = isStaff && CURRENT_SESSION.staff.role === "admin";
@@ -4344,6 +4346,7 @@ function switchAdminTab(tabKey) {
   if (tabKey === "alerts" && typeof alAdminLoad === "function") alAdminLoad();
   if (tabKey === "messages") {
     loadChatThreadsList();
+    if (typeof anAdminLoad === "function") anAdminLoad();
     loadInquiriesList();
   }
 }
@@ -11634,17 +11637,35 @@ async function fpFindAccounts() {
       r.accounts
         .map((a, i) => {
           const type = a.memberType === "follower" ? t("fpTypeFollower") + (a.relationshipToMain ? " - " + a.relationshipToMain : "") : t("fpTypeMain");
-          return `<button type="button" class="fp-account" data-i="${i}" ${a.requested ? "disabled" : ""}>
+          const emailBtn = a.emailHint
+            ? `<div class="fp-or">${escapeAttr(t("fpOr"))}</div><button type="button" class="secondary fp-email-btn" data-i="${i}" ${a.requested ? "disabled" : ""}>${escapeAttr(t("fpEmailBtn").replace("{email}", "\u2066" + a.emailHint + "\u2069"))}</button>`
+            : "";
+          return `<div class="fp-acct-row"><button type="button" class="fp-account" data-i="${i}" ${a.requested ? "disabled" : ""}>
             <span><span class="fp-name">${escapeAttr(a.name)}</span><br><span class="fp-sub">${escapeAttr(type)} · ${escapeAttr(t("fpLoginIdWord"))}: <bdi>${escapeAttr(a.loginId)}</bdi></span></span>
             <span class="fp-sub">${a.requested ? escapeAttr(t("fpRequestedTag")) : escapeAttr(t("btnAskCommittee"))}</span>
-          </button>`;
+          </button>${emailBtn}</div>`;
         })
         .join("");
     box.classList.remove("hidden");
     box.querySelectorAll(".fp-account").forEach((btn) => {
       btn.addEventListener("click", () => fpAskCommittee(phone, memberType, r.accounts[Number(btn.dataset.i)]));
     });
+    box.querySelectorAll(".fp-email-btn").forEach((btn) => {
+      btn.addEventListener("click", () => fpEmailLink(phone, memberType, r.accounts[Number(btn.dataset.i)], btn));
+    });
   } catch (e) {
+    showMsg(msg, e.message, false);
+  }
+}
+// Alternative to step 2: the member has an email on file - send them a one-time reset link.
+async function fpEmailLink(phone, memberType, account, btn) {
+  const msg = document.getElementById("fp-phone-msg");
+  btn.disabled = true;
+  try {
+    const r = await api("/api/auth/forgot-email", { method: "POST", body: JSON.stringify({ phone, memberType, membershipNumber: account.loginId }) });
+    showMsg(msg, t("fpEmailSent").replace("{email}", "\u2066" + r.sentTo + "\u2069").replace("{min}", r.minutes), true);
+  } catch (e) {
+    btn.disabled = false;
     showMsg(msg, e.message, false);
   }
 }
