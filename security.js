@@ -82,6 +82,7 @@ const ROUTE_MODULES = [
   [/^\/api\/staff\/inquiries(\/|$)/, "messages"],
   [/^\/api\/staff\/events\/[^/]+\/(member-page-setting|attendance-confirmation-setting)$/, "tournaments"],
   [/^\/api\/staff\/events\/[^/]+\/roster$/, "checkin"],
+  [/^\/api\/staff\/scan-pack$/, "checkin"],
   [/^\/api\/staff\/registrations\//, "checkin"],
   [/^\/api\/checkin(\/|$)/, "checkin"],
   [/^\/api\/sim(\/|$)/, "tournaments"],

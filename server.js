@@ -5586,7 +5586,12 @@ app.get("/api/registrations", requireStaffRole("admin"), (req, res) => {
 // "already checked in" / waitlisted / points-awarded logic can't drift
 // between them. Mutates reg and persists on success; the caller just maps
 // the returned {status, body} onto the HTTP response.
-function performCheckIn(db, reg, staffActor) {
+// opts (all optional): at = ISO time the person was really scanned (an offline scan is recorded when the
+// phone gets signal again), ref = the phone's own id for this scan (a repeated send of the same scan is
+// answered "ok" instead of "already checked in"), offline = mark it in the activity log, noWrite = the
+// caller saves the database itself (batch sync).
+function performCheckIn(db, reg, staffActor, opts) {
+  opts = opts || {};
   const event = db.events.find((e) => e.id === reg.eventId);
   const member = publicMember(db.members[reg.membershipNumber]);
   // The person actually walking through the gate might be a family member
@@ -5595,6 +5600,16 @@ function performCheckIn(db, reg, staffActor) {
   const attendeeName = reg.dependentName || member.name;
 
   if (reg.checkedIn) {
+    if (opts.ref && reg.checkInRef === opts.ref) {
+      // The same scan arriving twice (the answer to the first one never reached the phone): not a new check-in.
+      return {
+        status: 200,
+        body: {
+          success: true, duplicate: true, member, attendeeName, event, checkedInAt: reg.checkInAt,
+          pointsAwarded: registrationPoints(db, reg), earlyRegistration: reg.earlyRegistration,
+        },
+      };
+    }
     return {
       status: 409,
       body: { error: "Already checked in", checkedInAt: reg.checkInAt, member, attendeeName, event },
@@ -5613,17 +5628,18 @@ function performCheckIn(db, reg, staffActor) {
   }
 
   reg.checkedIn = true;
-  reg.checkInAt = new Date().toISOString();
+  reg.checkInAt = opts.at || new Date().toISOString();
+  if (opts.ref) reg.checkInRef = String(opts.ref).slice(0, 80);
   if (staffActor) {
     logActivity(db, {
       actorType: "staff",
       actorId: staffActor.username,
       actorName: staffActor.name,
       action: "checkin",
-      details: `${attendeeName} — ${event ? event.nameEn : "unknown event"}`,
+      details: `${attendeeName} — ${event ? event.nameEn : "unknown event"}${opts.offline ? ` (scanned offline at ${reg.checkInAt})` : ""}`,
     });
   }
-  writeDb(db);
+  if (!opts.noWrite) writeDb(db);
 
   return {
     status: 200,
@@ -5651,8 +5667,101 @@ app.post("/api/checkin", requireStaffRole("staff"), async (req, res) => {
     const access = eventAccessCheck(db, req.staff, reg.eventId);
     if (!access.ok) return res.status(403).json({ error: access.error });
   }
-  const result = performCheckIn(db, reg, req.staff);
+  const result = performCheckIn(db, reg, req.staff, { ref: cleanScanRef(req.body && req.body.ref) });
   res.status(result.status).json(result.body);
+});
+
+// ---- Offline gate scanning ---------------------------------------------------------------
+// The scanner phone downloads a "scan pack" for the events it may check in (who is registered, a short
+// fingerprint of each QR code - never the secret that signs it - and who is already in). With no signal it
+// decides PASS / FAILED from that pack, keeps each scan in a queue, and sends the queue here when the
+// connection is back. The server re-checks every scan exactly like a live one; the first scan wins.
+function cleanScanRef(v) {
+  const r = String(v || "").trim();
+  return /^[A-Za-z0-9._-]{6,80}$/.test(r) ? r : "";
+}
+function scanFingerprint(code) {
+  return crypto.createHash("sha256").update(String(code)).digest("hex").slice(0, 16);
+}
+app.get("/api/staff/scan-pack", requireStaffRole("staff"), (req, res) => {
+  const db = req.db;
+  const today = todayStr();
+  const horizon = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10); // today and the next 3 days
+  const events = db.events.filter((ev) => !eventHasChildren(db, ev.id) && eventEndDate(ev) >= today && String(ev.date) <= horizon && eventAccessCheck(db, req.staff, ev.id).ok);
+  const ids = new Set(events.map((e) => e.id));
+  const regs = db.registrations.filter((r) => ids.has(r.eventId)).map((r) => {
+    const member = db.members[r.membershipNumber];
+    const team = r.teamId ? (db.eventTeams || []).find((x) => x.id === r.teamId) : null;
+    return {
+      i: r.id,
+      e: r.eventId,
+      h: scanFingerprint(qrPayload(r)),
+      n: r.dependentName || (member ? member.name : r.membershipNumber),
+      m: r.membershipNumber,
+      no: r.eventNo || null,
+      c: r.checkedIn ? 1 : 0,
+      t: r.checkedIn ? r.checkInAt || null : null,
+      w: r.waitlisted ? 1 : 0,
+      p: potentialPoints(db, r),
+      tm: team ? team.name : null,
+    };
+  });
+  res.json({
+    v: 1,
+    at: new Date().toISOString(),
+    staff: req.staff.username,
+    events: events.map((ev) => ({ id: ev.id, nameEn: ev.nameEn, nameAr: ev.nameAr || "", date: ev.date })),
+    regs,
+  });
+});
+// Receives the scans a phone kept while it had no signal. Body: { scans: [{ ref, code | registrationId, at }] }.
+app.post("/api/checkin/sync", requireStaffRole("staff"), (req, res) => {
+  const db = req.db;
+  const scans = Array.isArray(req.body && req.body.scans) ? req.body.scans.slice(0, 300) : null;
+  if (!scans) return res.status(400).json({ error: "No scans sent" });
+  const now = Date.now();
+  const results = [];
+  let changed = false;
+  for (const sc of scans) {
+    const ref = cleanScanRef(sc && sc.ref);
+    const out = { ref };
+    results.push(out);
+    let reg = null;
+    if (sc && sc.code) {
+      const parsed = parseAndVerify(db, sc.code);
+      if (parsed.error) { out.status = "invalid"; out.error = parsed.error; continue; }
+      reg = parsed.reg;
+    } else if (sc && sc.registrationId !== undefined) {
+      reg = db.registrations.find((r) => r.id === Number(sc.registrationId)) || null;
+      if (!reg) { out.status = "missing"; out.error = "Registration not found"; continue; }
+    } else {
+      out.status = "invalid"; out.error = "Nothing to check"; continue;
+    }
+    const access = eventAccessCheck(db, req.staff, reg.eventId);
+    if (!access.ok) { out.status = "forbidden"; out.error = access.error; continue; }
+    // The moment it was really scanned - but never in the future and never absurdly old.
+    let at = new Date(sc.at);
+    if (isNaN(at.getTime()) || at.getTime() > now + 5 * 60000 || at.getTime() < now - 7 * 86400000) at = new Date(now);
+    const r = performCheckIn(db, reg, req.staff, { at: at.toISOString(), ref, offline: true, noWrite: true });
+    out.attendeeName = r.body.attendeeName || "";
+    if (r.status === 200) {
+      out.status = "ok";
+      out.checkedInAt = r.body.checkedInAt;
+      out.pointsAwarded = r.body.pointsAwarded;
+      if (!r.body.duplicate) changed = true;
+    } else if (r.status === 409 && r.body.checkedInAt) {
+      out.status = "already";
+      out.checkedInAt = r.body.checkedInAt;
+    } else if (r.status === 409) {
+      out.status = "waitlist";
+      out.error = r.body.error;
+    } else {
+      out.status = "invalid";
+      out.error = r.body.error || "Not accepted";
+    }
+  }
+  if (changed) writeDb(db);
+  res.json({ results, serverTime: new Date().toISOString() });
 });
 
 // Staff-only: the roster behind the "missed the QR code" manual check-in
@@ -5759,7 +5868,7 @@ app.post("/api/checkin/manual", requireStaffRole("staff"), requireRegistrationAc
   const registrationId = Number(req.body.registrationId);
   const reg = db.registrations.find((r) => r.id === registrationId);
   if (!reg) return res.status(404).json({ error: "Registration not found" });
-  const result = performCheckIn(db, reg, req.staff);
+  const result = performCheckIn(db, reg, req.staff, { ref: cleanScanRef(req.body && req.body.ref) });
   res.status(result.status).json(result.body);
 });
 
@@ -5841,6 +5950,7 @@ app.post("/api/checkin/undo", requireStaffRole("staff"), requireRegistrationAcce
   const pointsBefore = registrationPoints(db, reg);
   reg.checkedIn = false;
   delete reg.checkInAt;
+  delete reg.checkInRef;
   const snap = balanceSnapshot(db, reg.membershipNumber);
   if (snap) {
     // Refuse if these points were already spent (Approved/Fulfilled), or are
