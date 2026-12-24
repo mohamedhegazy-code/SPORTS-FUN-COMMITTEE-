@@ -792,6 +792,50 @@ function applyMaybeShowMustChangePasswordGate() {
     modal.classList.add("hidden");
   }
 }
+// Secret code gate: any member without a secret code must set one before using the app. Sits just below the
+// must-change-password gate (a committee-issued temporary password comes first) and never competes with the
+// details-confirm gate. Needs the current password, except right after a Face ID / fingerprint login.
+let SECRET_CODE_GATE_OPEN = false;
+function applyMaybeShowSecretCodeGate() {
+  const member = CURRENT_SESSION && CURRENT_SESSION.type === "member" ? CURRENT_SESSION.member : null;
+  const need = !!(member && !member.hasRecoveryPin && !member.mustChangePassword && !member.detailsConfirmPending);
+  const modal = document.getElementById("secret-code-modal");
+  if (!modal) return;
+  if (need) {
+    if (!SECRET_CODE_GATE_OPEN) {
+      SECRET_CODE_GATE_OPEN = true;
+      ["sc-gate-password", "sc-gate-pin", "sc-gate-pin2"].forEach((id) => (document.getElementById(id).value = ""));
+      document.getElementById("sc-gate-msg").classList.remove("show");
+      document.getElementById("sc-gate-pw-wrap").classList.toggle("hidden", !!member.signedInWithPasskey);
+      modal.classList.remove("hidden");
+    }
+  } else if (SECRET_CODE_GATE_OPEN) {
+    SECRET_CODE_GATE_OPEN = false;
+    modal.classList.add("hidden");
+  }
+}
+document.getElementById("sc-gate-submit").addEventListener("click", async () => {
+  const msg = document.getElementById("sc-gate-msg");
+  const password = document.getElementById("sc-gate-password").value;
+  const pin = document.getElementById("sc-gate-pin").value.trim();
+  const pin2 = document.getElementById("sc-gate-pin2").value.trim();
+  const needPw = !document.getElementById("sc-gate-pw-wrap").classList.contains("hidden");
+  if ((needPw && !password) || !pin || !pin2) {
+    highlightMissingFields([needPw ? "sc-gate-password" : null, "sc-gate-pin", "sc-gate-pin2"].filter(Boolean));
+    return showMsg(msg, t("errFillFields"), false);
+  }
+  if (pin.length < 6) return showMsg(msg, t("errSecretCodeShort"), false);
+  if (pin !== pin2) return showMsg(msg, t("errSecretCodeMismatch"), false);
+  if (needPw && pin === password) return showMsg(msg, t("errSecretCodeSame"), false);
+  try {
+    const result = await api("/api/me/secret-code", { method: "POST", body: JSON.stringify({ password, pin }) });
+    if (CURRENT_SESSION && CURRENT_SESSION.type === "member" && result.member) CURRENT_SESSION.member = { ...result.member, signedInWithPasskey: CURRENT_SESSION.member.signedInWithPasskey };
+    ["sc-gate-password", "sc-gate-pin", "sc-gate-pin2"].forEach((id) => (document.getElementById(id).value = ""));
+    updateUIForSession();
+  } catch (e) {
+    showMsg(msg, e.message, false);
+  }
+});
 // After the committee edits a member's details (or issues new login details)
 // the member must review what changed, confirm it and replace the temporary
 // password. Non-dismissible; closes only when the server confirms. While it is
@@ -1528,6 +1572,7 @@ function updateUIForSession() {
   applyMaybeShowMustChangePasswordGate();
   if (typeof usAfterSession === "function") usAfterSession();
   applyMaybeShowDetailsConfirmGate();
+  applyMaybeShowSecretCodeGate();
   applyMaybeShowBirthConfirmGate();
 
   // Idle auto-logout timers track CURRENT_SESSION, not the individual
@@ -2679,7 +2724,7 @@ async function suSubmit() {
   const nickname = document.getElementById("su-nickname").value.trim();
   const familyGroup = document.getElementById("su-family").value.trim();
   const phone = document.getElementById("su-phone").value.trim();
-  const claimCode = document.getElementById("su-claimcode").value.trim();
+  const secretCode = document.getElementById("su-claimcode").value.trim();
   const birthDate = document.getElementById("su-birthdate").value;
   const gender = document.getElementById("su-gender").value;
   const email = document.getElementById("su-email").value.trim();
@@ -2707,6 +2752,16 @@ async function suSubmit() {
     showMsg(msg, t("errPasswordShort"), false);
     return;
   }
+  if (secretCode.length < 6) {
+    highlightMissingFields(["su-claimcode"]);
+    showMsg(msg, t("errSecretCodeShort"), false);
+    return;
+  }
+  if (secretCode === password) {
+    highlightMissingFields(["su-claimcode"]);
+    showMsg(msg, t("errSecretCodeSame"), false);
+    return;
+  }
   if (memberType === "follower" && !relationshipToMain) {
     highlightMissingFields(["su-relationship"]);
     showMsg(msg, t("errRelationshipRequired"), false);
@@ -2722,7 +2777,7 @@ async function suSubmit() {
     SU_CONFIRM_DIFFERENT = false;
     const result = await api("/api/auth/signup", {
       method: "POST",
-      body: JSON.stringify({ membershipNumber, name, password, familyGroup, phone, claimCode, birthDate, gender, email, agreeTerms, memberType, relationshipToMain, confirmDifferentPerson: confirmDifferent }),
+      body: JSON.stringify({ membershipNumber, name, password, familyGroup, phone, recoveryPin: secretCode, claimCode: secretCode, birthDate, gender, email, agreeTerms, memberType, relationshipToMain, confirmDifferentPerson: confirmDifferent }),
     });
     CURRENT_SESSION = { type: "member", member: result.member };
     SESSION_EXPIRY_HANDLED = false;
@@ -4286,6 +4341,7 @@ function switchAdminTab(tabKey) {
   if (tabKey === "members") loadBirthdays();
   if (tabKey === "points") loadPointsStart();
   if (tabKey === "noshow" && typeof nsAdminLoad === "function") nsAdminLoad();
+  if (tabKey === "alerts" && typeof alAdminLoad === "function") alAdminLoad();
   if (tabKey === "messages") {
     loadChatThreadsList();
     loadInquiriesList();
@@ -6828,6 +6884,7 @@ async function loadResetRequests() {
     const r = await api("/api/admin/reset-requests");
     count.textContent = fmt(r.open.length);
     count.classList.toggle("hidden", !r.open.length);
+    if (typeof alSetBadge === "function") alSetBadge(r.open.length);
     const rows = r.open.length
       ? r.open
           .map(
@@ -11187,7 +11244,8 @@ document.getElementById("mp-cp-submit").addEventListener("click", async () => {
 function renderRecoveryPinStatus(elId, hasPin) {
   const el = document.getElementById(elId);
   if (!el) return;
-  el.textContent = hasPin ? t("recoveryPinStatusSet") : t("recoveryPinStatusNotSet");
+  const member = elId.startsWith("mp-");
+  el.textContent = hasPin ? t(member ? "scStatusSet" : "recoveryPinStatusSet") : t(member ? "scStatusNotSet" : "recoveryPinStatusNotSet");
 }
 
 async function saveRecoveryPin({ passwordId, pinId, msgId, statusId, sessionKey, endpoint }) {
@@ -11207,7 +11265,7 @@ async function saveRecoveryPin({ passwordId, pinId, msgId, statusId, sessionKey,
     const result = await api(endpoint, { method: "POST", body: JSON.stringify({ password, pin }) });
     if (CURRENT_SESSION && CURRENT_SESSION[sessionKey]) CURRENT_SESSION[sessionKey].hasRecoveryPin = result.hasRecoveryPin;
     renderRecoveryPinStatus(statusId, result.hasRecoveryPin);
-    showMsg(msg, t("okRecoveryPinSaved"), true);
+    showMsg(msg, t(sessionKey === "member" ? "okSecretCodeSaved" : "okRecoveryPinSaved"), true);
     document.getElementById(passwordId).value = "";
     document.getElementById(pinId).value = "";
   } catch (e) {
@@ -11239,15 +11297,6 @@ document.getElementById("mp-pin-save").addEventListener("click", () =>
   saveRecoveryPin({
     passwordId: "mp-pin-password",
     pinId: "mp-pin-new",
-    msgId: "mp-pin-msg",
-    statusId: "mp-recovery-pin-status",
-    sessionKey: "member",
-    endpoint: "/api/me/recovery-pin",
-  })
-);
-document.getElementById("mp-pin-clear").addEventListener("click", () =>
-  clearRecoveryPin({
-    passwordId: "mp-pin-password",
     msgId: "mp-pin-msg",
     statusId: "mp-recovery-pin-status",
     sessionKey: "member",

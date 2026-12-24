@@ -29,8 +29,16 @@ function pkDeviceName() {
   if (/Windows/i.test(ua)) return t("pkDevWindows");
   return t("pkDevOther");
 }
-// A cancelled Face ID prompt is not an error worth shouting about.
-function pkErrorText(e) {
+// Apps such as WhatsApp, Google, Instagram or Facebook open links in their own mini browser, which iPhone and Android do
+// not allow to use Face ID / fingerprint passkeys. Those browsers fail at once with "NotAllowedError", which looks just like
+// pressing Cancel, so tell the two apart: an instant refusal (or a known in-app browser) gets its own explanation.
+function pkInAppBrowser() {
+  const ua = navigator.userAgent || "";
+  if (/FBAN|FBAV|Instagram|Snapchat|Twitter|GSA\/|GoogleApp|WhatsApp|MicroMessenger|Line\/|; wv\)/i.test(ua)) return true;
+  return /iPhone|iPad|iPod/.test(ua) && /AppleWebKit/.test(ua) && !/Safari\//.test(ua);
+}
+function pkErrorText(e, startedAt) {
+  if (e && e.name === "NotAllowedError" && ((startedAt && Date.now() - startedAt < 1500) || pkInAppBrowser())) return t("pkBlocked");
   if (e && (e.name === "NotAllowedError" || e.name === "AbortError")) return t("pkCancelled");
   if (e && e.name === "InvalidStateError") return t("pkAlready");
   if (e && e.name === "SecurityError") return t("pkUnsupported");
@@ -40,10 +48,12 @@ function pkErrorText(e) {
 // ------------------------------------------------------------------------------------------ sign in --
 async function pkLogin() {
   const msg = pkEl("li-msg");
+  let startedAt = 0;
   msg.classList.remove("show");
   try {
     const o = await api("/api/auth/passkey-options", { method: "POST", body: "{}" });
     const pub = o.publicKey;
+    startedAt = Date.now();
     const cred = await navigator.credentials.get({
       publicKey: { challenge: pkB64uToBuf(pub.challenge), rpId: pub.rpId, userVerification: pub.userVerification, timeout: pub.timeout },
     });
@@ -69,16 +79,18 @@ async function pkLogin() {
     pkEl("li-password").value = "";
     updateUIForSession();
   } catch (e) {
-    showMsg(msg, pkErrorText(e), false);
+    showMsg(msg, pkErrorText(e, startedAt), false);
   }
 }
 
 // ------------------------------------------------------------------------------------- turn it on --
 async function pkRegister(msgEl) {
   msgEl.classList.remove("show");
+  let startedAt = 0;
   try {
     const o = await api("/api/me/passkeys/options", { method: "POST", body: "{}" });
     const pub = o.publicKey;
+    startedAt = Date.now();
     const cred = await navigator.credentials.create({
       publicKey: {
         rp: pub.rp,
@@ -116,7 +128,7 @@ async function pkRegister(msgEl) {
     showMsg(msgEl, t("pkAddedMsg"), true);
     return true;
   } catch (e) {
-    showMsg(msgEl, pkErrorText(e), false);
+    showMsg(msgEl, pkErrorText(e, startedAt), false);
     return false;
   }
 }

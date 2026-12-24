@@ -268,9 +268,9 @@
         <input id="su-family" placeholder="e.g. FAM-01" />
         <label class="required-label" data-i18n="fieldSignupPhone">Mobile number</label>
         <input id="su-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="01xxxxxxxxx" required />
-        <label data-i18n="fieldClaimCode">Claim code (optional)</label>
-        <input id="su-claimcode" placeholder="e.g. 482913" />
-        <p class="hint-note" data-i18n="claimCodeHint">Only needed if the committee gave you a claim code for this membership number - leave blank otherwise.</p>
+        <label class="required-label" data-i18n="fieldSecretCode">Secret code</label>
+        <input id="su-claimcode" name="secret-code" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="At least 6 characters" />
+        <p class="hint-note" data-i18n="secretCodeHint">Choose a code only you know (6 or more characters, different from your password). You will use it to recover your password if you forget it, so keep it safe. If the committee gave you a code for your membership number, type that code here instead.</p>
         <label class="required-label" data-i18n="fieldBirthDateRequired">Date of birth</label>
         <input id="su-birthdate" type="date" min="1900-01-01" required />
         <p class="hint-note" data-i18n="birthDateHint">Your age and age group are calculated automatically from your date of birth, and update on their own every year.</p>
@@ -555,16 +555,15 @@
       <button class="primary" id="mp-cp-submit" data-i18n="btnChangePassword">Change password</button>
       <div class="msg" id="mp-cp-msg"></div>
 
-      <h3 style="margin-top:20px;" data-i18n="recoveryPinTitle">Recovery PIN</h3>
-      <p style="color:var(--muted);font-size:0.85rem;" data-i18n="recoveryPinIntro">Set a short PIN so you can reset your own password later if you forget it, without contacting the committee.</p>
+      <h3 style="margin-top:20px;" data-i18n="secretCodeTitle">Secret code</h3>
+      <p style="color:var(--muted);font-size:0.85rem;" data-i18n="secretCodeIntro">Your secret code is how you recover your password if you forget it, without contacting the committee. You can change it here at any time, but it cannot be removed.</p>
       <p class="hint-note" id="mp-recovery-pin-status"></p>
       <label class="required-label" data-i18n="fieldCurrentPasswordConfirm">Current password (to confirm it's you)</label>
       <input id="mp-pin-password" type="password" autocomplete="current-password" />
-      <label class="required-label" data-i18n="fieldRecoveryPin">Recovery PIN</label>
-      <input id="mp-pin-new" placeholder="At least 6 characters" />
+      <label class="required-label" data-i18n="fieldSecretCodeNew">New secret code</label>
+      <input id="mp-pin-new" autocomplete="off" placeholder="At least 6 characters" />
       <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;">
-        <button class="primary" id="mp-pin-save" data-i18n="btnSaveRecoveryPin">Save recovery PIN</button>
-        <button class="secondary" id="mp-pin-clear" data-i18n="btnClearRecoveryPin">Remove recovery PIN</button>
+        <button class="primary" id="mp-pin-save" data-i18n="btnSaveSecretCode">Save secret code</button>
       </div>
       <div class="msg" id="mp-pin-msg"></div>
     </div>
@@ -791,6 +790,11 @@
         <button class="admin-tab admin-full-only" type="button" data-admin-tab="noshow" data-module="members" role="tab">
           <svg class="admin-tab-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.5"/><path d="M10 5.5V10l3 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span data-i18n="adminTabNoShow">Attendance</span>
+        </button>
+        <button class="admin-tab admin-full-only" type="button" data-admin-tab="alerts" data-module="members" role="tab">
+          <svg class="admin-tab-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.8a4.6 4.6 0 0 0-4.6 4.6v2.6c0 .9-.3 1.7-.9 2.4l-.9 1.1h14.8l-.9-1.1a3.7 3.7 0 0 1-.9-2.4V7.4A4.6 4.6 0 0 0 10 2.8zM8 16a2 2 0 0 0 4 0" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span data-i18n="adminTabAlerts">Alert from members</span>
+          <span id="admin-tab-badge-alerts" class="admin-tab-badge hidden">0</span>
         </button>
         <button class="admin-tab admin-full-only" type="button" data-admin-tab="content" data-module="content" role="tab">
           <svg class="admin-tab-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 4.5h14v9H8.5L4.5 16.5v-3H3v-9z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
@@ -1456,13 +1460,6 @@
           <div id="directory-table"></div>
         </div>
 
-        <div class="card" id="reset-req-card">
-          <h2><svg class="card-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="6.3" cy="10" r="3.2" stroke="currentColor" stroke-width="1.4"/><path d="M9 10h8M14 10v2.3M16.3 10v2.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span data-i18n="rrTitle">Password requests</span> <span class="rr-count hidden" id="rr-count"></span></h2>
-          <p class="hint-note" data-i18n="rrIntro">Members who asked for a new password with their mobile number. Press Send to open WhatsApp with a new temporary password; the request closes by itself.</p>
-          <div id="rr-list"></div>
-          <div class="msg" id="rr-msg"></div>
-        </div>
-
         <div class="card">
           <h2><svg class="card-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="6.3" cy="10" r="3.2" stroke="currentColor" stroke-width="1.4"/><path d="M9 10h8M14 10v2.3M16.3 10v2.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span data-i18n="adminResetMemberPassword">Reset a member's password</span></h2>
           <p class="hint-note" data-i18n="resetMemberPasswordHint">For when a member forgets their password and contacts the committee. Enter their membership number and set a new temporary password, then let them know it directly.</p>
@@ -1614,6 +1611,34 @@
             </div>
             <div class="msg" id="inquiry-detail-msg"></div>
           </div>
+        </div>
+      </div>
+
+      <div class="admin-tab-panel hidden" data-admin-panel="alerts" data-module="members">
+        <div class="card" id="reset-req-card">
+          <h2><svg class="card-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="6.3" cy="10" r="3.2" stroke="currentColor" stroke-width="1.4"/><path d="M9 10h8M14 10v2.3M16.3 10v2.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span data-i18n="rrTitle">Password requests</span> <span class="rr-count hidden" id="rr-count"></span></h2>
+          <p class="hint-note" data-i18n="rrIntro">Members who asked for a new password with their mobile number. Press Send to open WhatsApp with a new temporary password; the request closes by itself.</p>
+          <div id="rr-list"></div>
+          <div class="msg" id="rr-msg"></div>
+        </div>
+
+        <div class="card" id="al-mine-card">
+          <h2><svg class="card-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 5.5h14v9H3zM3 6l7 5 7-5" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span data-i18n="alMineTitle">Alert me by email and SMS</span></h2>
+          <p class="hint-note" data-i18n="alMineIntro">Get a message when a member asks the committee for something. Messages contain only a count and where to look, never a password or personal details. Several requests close together arrive as one message.</p>
+          <div class="al-channels" id="al-channels"></div>
+          <div class="grid-2">
+            <div><label data-i18n="alEmailLabel">My email address</label><input id="al-email" type="email" autocomplete="email" dir="ltr" /></div>
+            <div><label data-i18n="alPhoneLabel">My mobile number for SMS</label><input id="al-phone" type="tel" autocomplete="tel" dir="ltr" placeholder="+20 10 1234 5678" /></div>
+          </div>
+          <label class="checkbox-row"><input type="checkbox" id="al-email-on" /> <span data-i18n="alEmailOn">Send me an email</span></label>
+          <label class="checkbox-row"><input type="checkbox" id="al-sms-on" /> <span data-i18n="alSmsOn">Send me an SMS</span></label>
+          <div class="al-actions"><button class="primary" type="button" id="al-save" data-i18n="btnSaveShort">Save</button> <button class="secondary" type="button" id="al-test" data-i18n="alTest">Send me a test</button></div>
+          <div class="msg" id="al-msg"></div>
+        </div>
+        <div class="card" id="al-log-card">
+          <h2><svg class="card-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 2.5h7l3.5 3.5V17.5H5V2.5zM7.5 10h5M7.5 13h5" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg><span data-i18n="alLogTitle">Delivery log</span></h2>
+          <p class="hint-note" id="al-log-note"></p>
+          <div id="al-log"></div>
         </div>
       </div>
 
@@ -2400,6 +2425,26 @@
   </div>
 </div>
 
+<!-- Secret-code gate: a member with no secret code yet (older accounts, or a claimed pre-loaded profile) must set one
+     right after logging in. Non-dismissible; closes only when the server confirms it is saved. -->
+<div class="modal-overlay hidden" id="secret-code-modal" style="z-index:209;">
+  <div class="modal-box" style="max-width:440px;">
+    <h2 data-i18n="scGateTitle">Set your secret code</h2>
+    <p style="color:var(--muted);font-size:0.9rem;" data-i18n="scGateIntro">Every member now needs a secret code. If you ever forget your password, this code is how you get back into your account yourself. Choose 6 or more characters that only you know, and keep them safe.</p>
+    <div id="sc-gate-pw-wrap">
+      <label class="required-label" data-i18n="fieldCurrentPasswordConfirm">Current password (to confirm it's you)</label>
+      <input type="text" class="pm-user" tabindex="-1" aria-hidden="true" autocomplete="username" />
+      <input id="sc-gate-password" type="password" autocomplete="current-password" />
+    </div>
+    <label class="required-label" data-i18n="fieldSecretCodeNew">New secret code</label>
+    <input id="sc-gate-pin" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="At least 6 characters" />
+    <label class="required-label" data-i18n="fieldSecretCodeRepeat">Type it again</label>
+    <input id="sc-gate-pin2" autocomplete="off" autocapitalize="off" spellcheck="false" />
+    <button class="primary" id="sc-gate-submit" style="margin-top:10px;" data-i18n="btnSaveSecretCode">Save secret code</button>
+    <div class="msg" id="sc-gate-msg"></div>
+  </div>
+</div>
+
 <div class="modal-overlay hidden" id="must-change-password-modal" style="z-index:210;">
   <div class="modal-box" style="max-width:420px;">
     <h2 data-i18n="mustChangePasswordTitle">You need to set a new password</h2>
@@ -2485,6 +2530,7 @@
 <script src="journey.js"></script>
 <script src="noshow.js"></script>
 <script src="passkey.js"></script>
+<script src="alerts-admin.js"></script>
 <script src="league.js"></script>
 <script src="awards.js"></script>
 <script src="sim.js"></script>
