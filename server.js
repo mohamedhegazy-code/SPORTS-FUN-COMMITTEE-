@@ -18,6 +18,7 @@ const multer = require("multer");
 const XLSX = require("xlsx");
 const helmet = require("helmet");
 const Swiss = require("./swiss");
+const NoShow = require("./noshow");
 const { renderSwissPrint } = require("./swiss_print");
 const { renderSchedulePrint } = require("./schedule_print");
 const backupLib = require("./backup");
@@ -1560,14 +1561,22 @@ function nextReachableTier(db, balance) {
   return reachable[reachable.length - 1]; // ladder is defined ascending
 }
 
+function noShowDeps() {
+  return {
+    todayStr, eventEndDate, eventHasChildren, registrationPoints, redemptionCounts, ladderTier,
+    poolNumbers: (db, mn) => membersInPool(db, poolingKey(db, mn)).map((m) => m.membershipNumber),
+  };
+}
 function balanceSnapshot(db, membershipNumber) {
   const member = db.members[membershipNumber];
   if (!member) return null;
   const key = poolingKey(db, membershipNumber);
   const earned = totalEarned(db, key);
   const redeemed = totalRedeemed(db, key);
-  const balance = earned - redeemed;
   const poolMembers = membersInPool(db, key);
+  // Attendance rules: a no-show penalty comes off the balance (or waits, if there is nothing to take yet) - see noshow.js
+  const penalty = NoShow.penaltyFor(db, poolMembers.map((m) => m.membershipNumber), noShowDeps());
+  const balance = earned - redeemed - penalty.taken;
   return {
     membershipNumber,
     member: publicMember(member),
@@ -1578,6 +1587,7 @@ function balanceSnapshot(db, membershipNumber) {
     poolMembers: poolMembers.map((m) => ({ membershipNumber: m.membershipNumber, name: m.name })),
     totalEarned: earned,
     totalRedeemed: redeemed,
+    penalty,
     balance,
     nextReachableTier: nextReachableTier(db, balance),
   };
@@ -4638,7 +4648,9 @@ function journeyDeps() {
   return { registrationPoints, tournamentEntrants, tournamentIsGenerated, publicDisplayName, eventEndDate, todayStr };
 }
 app.get("/api/me/journey", requireMember, (req, res) => {
-  res.json(Journey.journeyFor(req.db, req.member, journeyDeps()));
+  const out = Journey.journeyFor(req.db, req.member, journeyDeps());
+  out.attendance = NoShow.attendanceFor(req.db, req.member, noShowDeps());
+  res.json(out);
 });
 app.post("/api/me/champions-visibility", requireMember, (req, res) => {
   const db = req.db;
@@ -4648,6 +4660,124 @@ app.post("/api/me/champions-visibility", requireMember, (req, res) => {
 });
 app.get("/api/champions", (req, res) => {
   res.json(Journey.championsFor(readDb(), journeyDeps()));
+});
+
+// -------------------------------------------------------------------------
+// ATTENDANCE RULES (no-shows) - member side. Engine: noshow.js
+// -------------------------------------------------------------------------
+app.get("/api/me/attendance", requireMember, (req, res) => {
+  res.json(NoShow.attendanceFor(req.db, req.member, noShowDeps()));
+});
+// The mandatory "I accept the attendance rules" window shown at sign-in whenever the rules are on and the member's
+// accepted version is behind the current one (the version goes up every time the committee changes a number).
+app.post("/api/me/accept-attendance-rules", requireMember, (req, res) => {
+  const db = req.db;
+  const S = NoShow.settingsOf(db);
+  const m = db.members[req.member.membershipNumber];
+  m.noShowRulesAcceptedVersion = S.version;
+  m.noShowRulesAcceptedAt = new Date().toISOString();
+  writeDb(db);
+  res.json({ member: publicMember(m) });
+});
+// -------------------------------------------------------------------------
+// ATTENDANCE RULES - admin side: settings, the list of no-shows, waive / restore with a written reason
+// -------------------------------------------------------------------------
+// Admin only. Waiving a penalty cancels the absence (points come back, the block lifts); restoring puts it back.
+// Both need a detailed written reason (NoShow.MIN_REASON characters at least) and are appended to
+// db.noShowLog, which nothing deletes.
+function noShowLogLine(db, req, line) {
+  db.noShowLog = db.noShowLog || [];
+  const last = db.noShowLog[db.noShowLog.length - 1];
+  const entry = Object.assign({ id: (last ? last.id : 0) + 1, at: new Date().toISOString(), by: req.staff.username, byName: req.staff.name }, line);
+  db.noShowLog.push(entry);
+  return entry;
+}
+function noShowReason(req, res) {
+  const reason = String(req.body.reason || "").trim();
+  if (reason.length < NoShow.MIN_REASON) {
+    res.status(400).json({ code: "reason_too_short", error: `Please write the reason in detail - at least ${NoShow.MIN_REASON} characters (what happened, who told you, what proof you saw).` });
+    return null;
+  }
+  return reason.slice(0, 1000);
+}
+app.get("/api/admin/no-shows", requireStaffRole("admin"), (req, res) => {
+  res.json(NoShow.adminOverview(req.db, noShowDeps()));
+});
+app.put("/api/admin/no-show-settings", requireStaffRole("admin"), (req, res) => {
+  const db = req.db;
+  const old = NoShow.settingsOf(db);
+  let clean;
+  try { clean = NoShow.cleanSettings(req.body, old); } catch (e) { return res.status(400).json({ error: e.message }); }
+  db.settings.noShow = clean;
+  noShowLogLine(db, req, { action: "settings", reason: String(req.body.reason || "").trim().slice(0, 1000), details: `enabled=${clean.enabled} start=${clean.startDate || "-"} deduct=${clean.deduct1}/${clean.deductNext} cap=${clean.pendingCap} blocks=${clean.block2}/${clean.block3} version=${clean.version}` });
+  logActivity(db, { actorType: "staff", actorId: req.staff.username, actorName: req.staff.name, action: "noshow.settings", details: `Attendance rules ${clean.enabled ? "ON from " + clean.startDate : "OFF"} (version ${clean.version})` });
+  writeDb(db);
+  NoShow.invalidate(db);
+  res.json(NoShow.adminOverview(db, noShowDeps()));
+});
+function applyWaiver(db, req, reg, action, reason) {
+  const ev = db.events.find((e) => e.id === reg.eventId);
+  noShowLogLine(db, req, { action, regId: reg.id, membershipNumber: reg.membershipNumber, eventId: reg.eventId, reason });
+  const m = db.members[reg.membershipNumber];
+  logActivity(db, {
+    actorType: "staff", actorId: req.staff.username, actorName: req.staff.name,
+    action: action === "waive" ? "noshow.waived" : "noshow.restored",
+    details: `${m ? m.name : reg.membershipNumber} - ${ev ? ev.nameEn : "event"}${reg.dependentName ? ` (for ${reg.dependentName})` : ""}: ${reason}`,
+  });
+}
+app.post("/api/admin/no-shows/member/:mn/:action", requireStaffRole("admin"), (req, res) => {
+  const db = req.db;
+  const action = req.params.action;
+  if (action !== "waive" && action !== "restore") return res.status(404).json({ error: "Unknown action" });
+  const mn = req.params.mn;
+  if (!db.members[mn]) return res.status(404).json({ error: "No such member" });
+  const reason = noShowReason(req, res);
+  if (!reason) return;
+  const h = NoShow.historyOf(db, mn, noShowDeps());
+  const targets = h.misses.filter((m) => (action === "waive" ? !m.waived : m.waived));
+  if (!targets.length) return res.status(409).json({ error: action === "waive" ? "This member has no penalties to waive" : "This member has no waived penalties to restore" });
+  for (const m of targets) applyWaiver(db, req, db.registrations.find((r) => r.id === m.regId), action, reason);
+  writeDb(db);
+  NoShow.invalidate(db);
+  res.json({ ok: true, changed: targets.length, overview: NoShow.adminOverview(db, noShowDeps()) });
+});
+app.post("/api/admin/no-shows/:regId/:action", requireStaffRole("admin"), (req, res) => {
+  const db = req.db;
+  const action = req.params.action;
+  if (action !== "waive" && action !== "restore") return res.status(404).json({ error: "Unknown action" });
+  const reason = noShowReason(req, res);
+  if (!reason) return;
+  const reg = db.registrations.find((r) => r.id === Number(req.params.regId));
+  if (!reg) return res.status(404).json({ error: "No such registration" });
+  const miss = NoShow.historyOf(db, reg.membershipNumber, noShowDeps()).misses.find((m) => m.regId === reg.id);
+  if (!miss) return res.status(404).json({ error: "This registration is not a recorded no-show" });
+  if (action === "waive" && miss.waived) return res.status(409).json({ error: "This penalty is already waived" });
+  if (action === "restore" && !miss.waived) return res.status(409).json({ error: "This penalty is not waived" });
+  applyWaiver(db, req, reg, action, reason);
+  writeDb(db);
+  NoShow.invalidate(db);
+  res.json({ ok: true, overview: NoShow.adminOverview(db, noShowDeps()) });
+});
+
+// "I will attend" - the member's own confirmation of a seat. (Cancelling is the normal cancel, with its cut-off.)
+app.post("/api/me/registrations/:id/confirm-attendance", requireMember, (req, res) => {
+  const db = req.db;
+  const reg = db.registrations.find((r) => r.id === Number(req.params.id));
+  if (!reg || reg.membershipNumber !== req.member.membershipNumber) return res.status(404).json({ error: "No such registration" });
+  if (reg.waitlisted) return res.status(400).json({ error: "You are on the waiting list for this event - there is nothing to confirm yet" });
+  if (reg.checkedIn) return res.status(409).json({ error: "You are already checked in" });
+  const ev = db.events.find((e) => e.id === reg.eventId);
+  if (!ev || eventEndDate(ev) < todayStr()) return res.status(400).json({ error: "This event is over" });
+  const status = req.body.status === "none" ? "none" : "yes";
+  if (status === "yes") {
+    reg.attendanceConfirm = "yes";
+    reg.attendanceConfirmAt = new Date().toISOString();
+    reg.attendanceConfirmBy = "member";
+  } else {
+    delete reg.attendanceConfirm; delete reg.attendanceConfirmAt; delete reg.attendanceConfirmBy;
+  }
+  writeDb(db);
+  res.json({ ok: true, attendanceConfirm: reg.attendanceConfirm || null });
 });
 
 // -------------------------------------------------------------------------
@@ -5310,6 +5440,20 @@ app.delete("/api/me/registrations/:id", requireMember, (req, res) => {
   if (!reg || reg.membershipNumber !== req.member.membershipNumber) {
     return res.status(404).json({ error: "No such registration" });
   }
+  // Attendance rules: a confirmed seat can be given up until the end of the day BEFORE the event; from the event
+  // day on it is locked (a last-minute cancellation leaves a seat nobody can take). Cancelling after the event
+  // would also wipe a no-show from the record, so that is locked too. A waiting-list request can be withdrawn
+  // any time until the event is over.
+  {
+    const cEv = db.events.find((e) => e.id === reg.eventId);
+    if (NoShow.appliesTo(NoShow.settingsOf(db), cEv)) {
+      const today = todayStr();
+      const locked = reg.waitlisted ? eventEndDate(cEv) < today : today >= cEv.date;
+      if (locked) {
+        return res.status(403).json({ code: "cancel_locked", error: "This registration can no longer be cancelled - cancelling is only possible until the day before the event. If you cannot attend, please tell the committee." });
+      }
+    }
+  }
   const tournament = findTournament(db, reg.eventId);
   if (tournamentIsGenerated(tournament) && !reg.waitlisted) {
     return res.status(400).json({
@@ -5373,6 +5517,22 @@ app.post("/api/register", requireMember, async (req, res) => {
       error: "Registration for this event is not open yet - it will open soon.",
       opensAt: event.registrationOpensAt || null,
     });
+  }
+
+  // Attendance rules (see noshow.js): every member must have accepted the current rules, and a member who is
+  // serving a block (after repeated no-shows) can't take a seat in the next limited-seat event(s).
+  {
+    const nsS = NoShow.settingsOf(db);
+    if (NoShow.isOn(nsS) && (req.member.noShowRulesAcceptedVersion || 0) < nsS.version) {
+      return res.status(403).json({ code: "rules_not_accepted", error: "Please read and accept the attendance rules first (they open when you sign in)." });
+    }
+    const blk = NoShow.blockFor(db, membershipNumber, event, noShowDeps());
+    if (blk) {
+      return res.status(403).json({
+        code: "no_show_blocked", strikeNo: blk.strikeNo, until: blk.until,
+        error: `You can't register for this event because of a previous no-show (no-show #${blk.strikeNo}).` + (blk.until ? ` You can register again from "${blk.until.nameEn}" (${blk.until.date}).` : " You can register again for the events that follow."),
+      });
+    }
   }
 
   // Registering for a family member (dependent) instead of yourself: their
@@ -7725,6 +7885,7 @@ app.get("/api/settings", (req, res) => {
     theme: themePayload(db),
     landingPage: db.landingPage,
     terms: db.termsAndConditions,
+    noShow: NoShow.publicSettings(db),
     committeeTierLabels: db.committeeTierLabels,
     // Only the links switched on, in order - they are public by nature (they go into messages to members).
     messageLinks: (db.messageLinks || []).filter((l) => l.enabled && l.url),

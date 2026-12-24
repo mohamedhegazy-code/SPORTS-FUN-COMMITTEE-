@@ -109,6 +109,7 @@ const ROUTE_MODULES = [
   [/^\/api\/admin\/points-start(\/|$)/, "points"],
   [/^\/api\/admin\/members\/[^/]+\/points-adjust$/, "points"],
   [/^\/api\/admin\/(members|directory|birthdays)(\/|$)/, "members"],
+  [/^\/api\/admin\/no-show(s|-settings)(\/|$)/, "members"],
   [/^\/api\/admin\/message-links(\/|$)/, "links"],
   [/^\/api\/settings(\/|$)/, "settings"],
 ];
