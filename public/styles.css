@@ -2229,3 +2229,31 @@ button.primary.small { padding: 5px 12px; font-size: 0.78rem; margin-top: 0; }
 .nsa-toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .nsa-toolbar input { flex: 1 1 220px; }
 #nsa-list td, #nsa-log td, #nsa-blocked td { vertical-align: top; }
+
+/* ===== Ratings (Phase B) ===== */
+.jy-rate-row { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.jy-rate-row:first-of-type { border-top: none; }
+.jy-rate-main { flex: 1 1 180px; min-width: 0; }
+.jy-rate-spark { flex: 0 0 120px; }
+.jy-spark polyline { stroke: var(--primary, #8b0000); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.jy-spark circle { fill: var(--accent, #c9a227); }
+.jy-rate-num { text-align: end; min-width: 120px; }
+.jy-rate-val { font-size: 1.7rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tourn-rate { font-size: 0.78rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: #e7efe9; color: #1d5c37; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tourn-rate.is-prov { background: #fff0c7; color: #6b4e00; }
+.tourn-rate.is-new { background: #eee9e2; color: #5a5a5a; }
+.tourn-pv { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 10px; }
+.tourn-pv h3 { margin: 0 0 6px; font-size: 1.05rem; }
+.tourn-pv h4 { margin: 8px 0 6px; font-size: 0.92rem; }
+.tourn-pv-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px dashed var(--border); flex-wrap: wrap; }
+.tourn-pv-side { flex: 1 1 200px; min-width: 0; }
+.tourn-pv-right { text-align: end; }
+.tourn-pv-vs { flex: 0 0 150px; text-align: center; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tourn-pv-bar { display: block; height: 6px; border-radius: 3px; background: #e8e2d9; margin: 0 auto 3px; width: 110px; overflow: hidden; }
+.tourn-pv-bar i { display: block; height: 100%; background: var(--primary, #8b0000); }
+.tourn-pv-seed { display: inline-block; min-width: 1.6em; text-align: center; font-weight: 700; color: var(--muted); }
+.tourn-pv-rate { font-size: 0.78rem; color: var(--muted); }
+.tourn-pv-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.tourn-pv-group { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 0.88rem; }
+.tourn-pv-how { margin-top: 10px; font-size: 0.85rem; }
+.tourn-pv-how summary { cursor: pointer; font-weight: 600; }

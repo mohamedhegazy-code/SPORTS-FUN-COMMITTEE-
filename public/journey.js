@@ -71,6 +71,30 @@ function jyTimelineRow(x) {
   return `<div class="jy-row"><div class="jy-row-main"><strong>${jyEsc(jyName(x))}</strong><div class="jy-dim jy-small">${jyEsc(jyDate(x.date))}${x.sport ? " · " + jyEsc(x.sport) : ""}</div></div>${place}${extra}<span class="jy-st st-${x.status}">${jyEsc(t(st))}</span></div>`;
 }
 
+// ---- skill rating (Elo, rating.js on the server) ---------------------------------------------
+function jySpark(history) {
+  const pts = [1000].concat(history.map((h) => h.rating));
+  if (pts.length < 2) return "";
+  const w = 120, h = 34, pad = 4;
+  const lo = Math.min(...pts), hi = Math.max(...pts), span = Math.max(1, hi - lo);
+  const xy = pts.map((v, i) => [pad + (i * (w - 2 * pad)) / (pts.length - 1), h - pad - ((v - lo) * (h - 2 * pad)) / span]);
+  const last = xy[xy.length - 1];
+  return `<svg class="jy-spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="rating history"><polyline fill="none" points="${xy.map((q) => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" ")}"/><circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="3"/></svg>`;
+}
+function jyRatingCard(list) {
+  if (!list || !list.length) return "";
+  const rows = list.map((r) => {
+    const rank = r.rank ? t("jyRatingRank").replace("{r}", r.rank).replace("{n}", r.of) : t("jyRatingNoRank").replace("{n}", Math.max(1, 5 - r.games));
+    return `<div class="jy-rate-row">
+      <div class="jy-rate-main"><strong>${jyEsc(r.sport)}</strong> ${r.provisional ? `<span class="jy-pill">${jyEsc(t("jyRatingProvisional"))}</span>` : ""}
+        <div class="jy-dim jy-small">${jyEsc(t("jyRatingRecord").replace("{w}", r.wins).replace("{l}", r.losses).replace("{d}", r.draws))} · ${jyEsc(t("jyRatingGames").replace("{n}", r.games))}</div></div>
+      <div class="jy-rate-spark" dir="ltr">${jySpark(r.history)}</div>
+      <div class="jy-rate-num"><div class="jy-rate-val">${r.rating}</div><div class="jy-dim jy-small">${jyEsc(t("jyRatingPeak").replace("{n}", r.peak))}</div><div class="jy-dim jy-small">${jyEsc(rank)}</div></div>
+    </div>`;
+  }).join("");
+  return `<div class="card jy-rating-card"><h2>${jyEsc(t("jyRatingTitle"))}</h2>${rows}<p class="hint-note">${jyEsc(t("jyRatingHint"))}</p></div>`;
+}
+
 function jyRender() {
   const body = document.getElementById("jy-body");
   const out = document.getElementById("jy-signed-out");
@@ -109,6 +133,7 @@ function jyRender() {
       </div>
     </div>
     ${typeof nsJourneyCard === "function" ? nsJourneyCard(d.attendance) : ""}
+    ${jyRatingCard(d.ratings)}
     <div class="card">
       <h2>${jyEsc(t("jySportsTitle"))}</h2>
       <p class="hint-note">${jyEsc(t("jySportsHint"))}</p>

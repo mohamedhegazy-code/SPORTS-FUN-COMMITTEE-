@@ -8436,6 +8436,7 @@ document.getElementById("tourn-body").addEventListener("click", (e) => {
   else if (action === "save-teams") saveTournamentTeams();
   else if (action === "move-entrant") moveTournamentEntrant(btn.dataset.entrantId, Number(btn.dataset.dir));
   else if (action === "randomize-seed") randomizeTournamentSeed();
+  else if (action === "seed-by-rating") seedTournamentByRating();
   else if (action === "generate-tournament") generateTournament();
   else if (action === "reseed-tournament") reseedTournament();
   else if (action === "edit-teams") { TOURN_EDITING_TEAMS = true; renderTournamentBody(); }
@@ -9846,6 +9847,7 @@ function renderTournamentSeeding() {
       return `<div class="tourn-seed-row">
         <span class="tourn-seed-num">${i + 1}</span>
         <div class="tourn-seed-label">${escapeAttr(e ? e.label : id)}${teamRosterHtml(entrants, id)}</div>
+        ${seedRatingChip(id)}
         <span class="tourn-seed-actions">
           <button class="secondary small" ${i === 0 ? "disabled" : ""} data-tourn-action="move-entrant" data-entrant-id="${escapeAttr(id)}" data-dir="-1">↑</button>
           <button class="secondary small" ${i === order.length - 1 ? "disabled" : ""} data-tourn-action="move-entrant" data-entrant-id="${escapeAttr(id)}" data-dir="1">↓</button>
@@ -9857,15 +9859,82 @@ function renderTournamentSeeding() {
   const editTeamsBtn = TOURNAMENT_DATA.mode === "team"
     ? `<button class="secondary" data-tourn-action="edit-teams">${t("btnEditTeams")}</button>`
     : "";
+  ensureTournamentSeeding();
+  const canRate = TOURNAMENT_DATA.format !== "casual";
   return `
     <p class="hint-note">${t("seedingHint")}</p>
+    ${canRate ? `<p class="hint-note">${escapeAttr(seedingText("seedByRatingHint"))}</p>` : ""}
     <div class="tourn-seed-list">${rows}</div>
     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+      ${canRate ? `<button class="secondary" id="tourn-seed-by-rating" data-tourn-action="seed-by-rating">${escapeAttr(t("btnSeedByRating"))}</button>` : ""}
       <button class="secondary" data-tourn-action="randomize-seed">${t("btnRandomize")}</button>
       ${editTeamsBtn}
       <button class="primary" data-tourn-action="generate-tournament">${escapeAttr(genLabel)}</button>
     </div>
+    ${canRate ? seedingPreviewHtml() : ""}
   `;
+}
+
+// ---- ratings + draw preview (rating.js on the server) --------------------------------------
+// TOURN_SEEDING = {key, data}: fetched once per seed order; re-fetched after every reorder.
+let TOURN_SEEDING = null;
+function tournSeedingKey() { return tournBase() + "|" + (TOURNAMENT_DATA.seedOrder || []).join(","); }
+function ensureTournamentSeeding() {
+  const key = tournSeedingKey();
+  if (TOURN_SEEDING && TOURN_SEEDING.key === key) return;
+  TOURN_SEEDING = { key, data: null };
+  api(tournBase() + "/seeding").then((data) => {
+    if (!TOURN_SEEDING || TOURN_SEEDING.key !== key) return;
+    TOURN_SEEDING = { key, data };
+    renderTournamentBody();
+  }).catch(() => { /* ratings are optional - the seeding list works without them */ });
+}
+function seedingText(key) {
+  const d = TOURN_SEEDING && TOURN_SEEDING.data;
+  const p = (d && d.params) || { start: 1000, newUntil: 10 };
+  return t(key).replace("{start}", p.start).replace("{n}", p.newUntil);
+}
+function seedRatingChip(id) {
+  const d = TOURN_SEEDING && TOURN_SEEDING.data;
+  const r = d && d.ratings && d.ratings[id];
+  if (!r) return "";
+  const label = r.unrated ? t("ratingNew") : String(r.rating);
+  const title = r.unrated ? t("ratingNewTip") : (r.provisional ? seedingText("ratingProvisionalTip") + " · " : "") + t("ratingGames").replace("{n}", r.games);
+  return `<span class="tourn-rate ${r.unrated ? "is-new" : r.provisional ? "is-prov" : ""}" title="${escapeAttr(title)}">${escapeAttr(label)}${!r.unrated && r.provisional ? "?" : ""}</span>`;
+}
+function seedingPreviewHtml() {
+  const d = TOURN_SEEDING && TOURN_SEEDING.data;
+  const pv = d && d.preview;
+  if (!pv) return "";
+  const who = (x) => `<span class="tourn-pv-seed">${x.seed}</span> ${escapeAttr(x.label)} <span class="tourn-pv-rate">${x.unrated ? escapeAttr(t("ratingNew")) : x.rating}</span>`;
+  let body = "";
+  if (pv.type === "bracket") {
+    body = `<h4>${escapeAttr(t("seedPrevBracket"))}</h4><div class="tourn-pv-list">${pv.pairs.map((p) => p.bye
+      ? `<div class="tourn-pv-row"><div class="tourn-pv-side">${who(p.a || p.b)}</div><div class="tourn-pv-vs">${escapeAttr(t("seedPrevBye"))}</div></div>`
+      : `<div class="tourn-pv-row"><div class="tourn-pv-side">${who(p.a)}</div><div class="tourn-pv-vs"><span class="tourn-pv-bar"><i style="width:${p.chanceA}%"></i></span>${p.chanceA}% – ${100 - p.chanceA}%</div><div class="tourn-pv-side tourn-pv-right">${who(p.b)}</div></div>`).join("")}</div>`;
+  } else if (pv.type === "groups") {
+    body = `<h4>${escapeAttr(t(pv.method === "snake" ? "seedPrevSnake" : "seedPrevPlain"))}</h4>
+      <div class="tourn-pv-groups">${pv.groups.map((g) => `<div class="tourn-pv-group"><strong>${escapeAttr(t("groupLabel") + " " + g.name)}</strong> <span class="tourn-pv-rate">${escapeAttr(t("seedPrevAvg").replace("{n}", g.avg))}</span>${g.members.map((m) => `<div>${who(m)}</div>`).join("")}</div>`).join("")}</div>
+      <p class="hint-note">${escapeAttr(t("seedPrevGap").replace("{a}", pv.method === "snake" ? pv.spread : pv.snakeSpread).replace("{b}", pv.plainSpread))}</p>`;
+  } else {
+    body = `<p class="hint-note">${escapeAttr(t("seedPrevSwiss"))}</p>`;
+  }
+  const p = d.params;
+  const how = t("ratingHowBody").replace(/\{start\}/g, p.start).replace("{kNew}", p.kNew).replace("{kMid}", p.kMid).replace("{kSettled}", p.kSettled).replace("{newUntil}", p.newUntil).replace("{midUntil}", p.midUntil).replace("{scale}", p.scale);
+  return `<div class="tourn-pv"><h3>${escapeAttr(t("seedPrevTitle"))}</h3>${body}
+    <details class="tourn-pv-how"><summary>${escapeAttr(t("ratingHowTitle"))}</summary><p>${escapeAttr(how)}</p></details></div>`;
+}
+async function seedTournamentByRating() {
+  const msg = document.getElementById("tourn-msg");
+  try {
+    const data = await api(tournBase() + "/seed-by-rating", { method: "POST" });
+    TOURNAMENT_DATA = data.tournament;
+    TOURN_SEEDING = { key: tournSeedingKey(), data: data.seeding };
+    showMsg(msg, t("seededByRating"), true);
+    renderTournamentBody();
+  } catch (e) {
+    showMsg(msg, e.message, false);
+  }
 }
 async function moveTournamentEntrant(entrantId, dir) {
   const order = TOURNAMENT_DATA.seedOrder.slice();
