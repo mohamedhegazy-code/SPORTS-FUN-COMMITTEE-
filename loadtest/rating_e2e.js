@@ -9,6 +9,10 @@ let pass = 0, fail = 0;
 const ok = (c, l, x) => { if (c) pass++; else { fail++; console.log("FAIL:", l, x === undefined ? "" : JSON.stringify(x).slice(0, 400)); } };
 const section = (s) => console.log("\n=== " + s + " ===");
 const stamp = Date.now().toString(36);
+// DEMO=1: realistic names and the sport "Padel", for screenshots / documents (never used by the normal suites)
+const DEMO = process.env.DEMO === "1";
+const DEMO_NAMES = { R1: "Ahmed Hassan", R2: "Omar Khaled", R3: "Youssef Adel", R4: "Karim Samir", R5: "Mostafa Ali", R6: "Tarek Nabil", R7: "Hossam Fathy", R8: "Mahmoud Ezz", N1: "Ali Mansour", N2: "Sherif Wael", N3: "Amr Salah", N4: "Ziad Hany", F1: "Khaled Reda", F2: "Nour Essam" };
+const personName = (nm) => (DEMO ? DEMO_NAMES[nm] : `Rate ${nm}`);
 const today = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
 
 const newJar = () => ({});
@@ -38,9 +42,9 @@ const prime = async (jar) => { await api("/", { jar }); return jar; };
   let r = await api("/api/auth/staff-login", { method: "POST", jar: admin, body: { username: ADMIN_USER, password: ADMIN_PASS } });
   ok(r.status === 200, "admin login");
 
-  const sport = "RatingSport" + stamp;
+  const sport = DEMO ? "Padel" : "RatingSport" + stamp;
   const mkEvent = async (name, spt = sport) => {
-    const f = new FormData(); f.set("nameEn", `${name} ${stamp}`); f.set("nameAr", `${name} ${stamp}`); f.set("sport", spt); f.set("date", today); f.set("allowDuplicate", "true");
+    const f = new FormData(); f.set("nameEn", DEMO ? name : `${name} ${stamp}`); f.set("nameAr", DEMO ? name : `${name} ${stamp}`); f.set("sport", spt); f.set("date", today); f.set("allowDuplicate", "true");
     const x = await api("/api/events", { method: "POST", jar: admin, body: f, isForm: true });
     return x.json.id;
   };
@@ -49,7 +53,7 @@ const prime = async (jar) => { await api("/", { jar }); return jar; };
   for (const nm of names) {
     const jar = await prime(newJar());
     const mn = `RT${nm}${stamp}`;
-    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: mn, name: `Rate ${nm}`, password: "abc12345", phone: "0100" + String(Math.floor(Math.random() * 1e7)).padStart(7, "0"), agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: mn, name: personName(nm), password: "abc12345", phone: "0100" + String(Math.floor(Math.random() * 1e7)).padStart(7, "0"), agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
     ok(s.status === 200 || s.status === 201, "signup " + nm, s.json);
     players.push({ nm, mn, jar });
   }
@@ -204,7 +208,7 @@ const prime = async (jar) => { await api("/", { jar }); return jar; };
   const fresh = [];
   for (const nm of ["F1", "F2"]) { // never played a rated match: they must show as "New"
     const jar = await prime(newJar());
-    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: `RT${nm}${stamp}`, name: `Rate ${nm}`, password: "abc12345", phone: "0100" + String(Math.floor(Math.random() * 1e7)).padStart(7, "0"), agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
+    const s = await api("/api/auth/signup", { method: "POST", jar, body: { membershipNumber: `RT${nm}${stamp}`, name: personName(nm), password: "abc12345", phone: "0100" + String(Math.floor(Math.random() * 1e7)).padStart(7, "0"), agreeTerms: true, memberType: "main", birthDate: "1990-06-15" } });
     ok(s.status === 200 || s.status === 201, "signup " + nm, s.json);
     fresh.push({ nm, mn: `RT${nm}${stamp}`, jar });
   }

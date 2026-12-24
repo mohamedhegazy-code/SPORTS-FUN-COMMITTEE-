@@ -202,7 +202,7 @@ async function main() {
 
     // duplicate membership number, same phone -> should join as family (not a straight dup error)
     const jar2 = await primeCsrf(newJar());
-    const dupSamePhone = await api("/api/auth/signup", { method: "POST", jar: jar2, body: { ...base, membershipNumber: dupNum, name: "Second Family Member" } });
+    const dupSamePhone = await api("/api/auth/signup", { method: "POST", jar: jar2, body: { ...base, membershipNumber: dupNum, name: "Second Family Member", confirmDifferentPerson: true } });
     ok(dupSamePhone.status === 201 && dupSamePhone.json && dupSamePhone.json.assignedLoginId, "signup: second signup under same club id (same phone) becomes a family account", dupSamePhone.json);
 
     // Claiming an ADMIN-IMPORTED profile (passwordHash is null, phone already
