@@ -2299,3 +2299,5 @@ button.primary.small { padding: 5px 12px; font-size: 0.78rem; margin-top: 0; }
 .pk-offer-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 260px; font-size: 0.88rem; }
 .pk-offer-actions { display: flex; gap: 8px; }
 .pk-offer .msg { flex-basis: 100%; }
+.li-pick { margin-top: 12px; }
+.li-pick .fp-pick-title { margin-bottom: 0; }

@@ -2834,7 +2834,14 @@ function pmFillUsernames() {
   else if (CURRENT_SESSION && CURRENT_SESSION.type === "staff" && CURRENT_SESSION.staff) id = CURRENT_SESSION.staff.username || "";
   document.querySelectorAll(".pm-user").forEach((el) => (el.value = id));
 }
-async function liSubmit() {
+function liHidePick() {
+  const box = document.getElementById("li-pick");
+  if (box) box.classList.add("hidden");
+  const list = document.getElementById("li-pick-list");
+  if (list) list.innerHTML = "";
+}
+// loginId is only sent on the second step, when the password fits several accounts on one mobile number.
+async function liSubmit(loginId) {
   const membershipNumber = document.getElementById("li-membership").value.trim();
   const password = document.getElementById("li-password").value;
   const msg = document.getElementById("li-msg");
@@ -2846,22 +2853,40 @@ async function liSubmit() {
   try {
     const result = await api("/api/auth/login", {
       method: "POST",
-      body: JSON.stringify({ membershipNumber, password }),
+      body: JSON.stringify(loginId ? { membershipNumber, password, loginId } : { membershipNumber, password }),
     });
+    if (result.choose) {
+      // Same password fits more than one account on this number: let the member say who they are.
+      msg.classList.remove("show");
+      const list = document.getElementById("li-pick-list");
+      list.innerHTML = result.choose
+        .map((a) => {
+          const kind = a.memberType === "follower" ? t("fpTypeFollower") + (a.relationshipToMain ? " - " + a.relationshipToMain : "") : t("fpTypeMain");
+          return `<button type="button" class="fp-account li-pick-btn" data-login="${escapeAttr(a.loginId)}"><span><span class="fp-name">${escapeAttr(a.name)}</span><br><span class="fp-sub">${escapeAttr(kind)} · ${escapeAttr(t("fpLoginIdWord"))} ${escapeAttr(a.loginId)}</span></span></button>`;
+        })
+        .join("");
+      list.querySelectorAll(".li-pick-btn").forEach((b) => b.addEventListener("click", () => liSubmit(b.dataset.login)));
+      document.getElementById("li-pick").classList.remove("hidden");
+      return;
+    }
+    liHidePick();
     CURRENT_SESSION = { type: "member", member: result.member };
     SESSION_EXPIRY_HANDLED = false;
-    pmStoreCredential(membershipNumber, password, result.member && result.member.name);
+    pmStoreCredential(loginId || membershipNumber, password, result.member && result.member.name);
     document.getElementById("li-password").value = "";
     msg.classList.remove("show");
     updateUIForSession();
   } catch (e) {
-    showMsg(msg, e.message, false);
+    liHidePick();
+    showMsg(msg, /^Incorrect mobile number, membership number or password/.test(e.message) ? t("errLoginFailed") : e.message, false);
   }
 }
 document.getElementById("li-form").addEventListener("submit", (e) => {
   e.preventDefault();
+  liHidePick();
   liSubmit();
 });
+["li-membership", "li-password"].forEach((id) => document.getElementById(id).addEventListener("input", liHidePick));
 
 // ------------------------------------------------------------- register --
 // "Who's attending?" checklist: the member themselves (checked by default)
