@@ -30,6 +30,7 @@ const { renderEventSheet, renderAgeReport, renderCustomReport, AGE_KEYS: REPORT_
 const AgeUtils = require("./age_utils");
 const CustomReport = require("./custom_report");
 const Sec = require("./security");
+const Alerts = require("./alerts");
 const {
   Document,
   Packer,
@@ -826,6 +827,10 @@ function readDb() {
   // Members who asked the committee for a new password by mobile number.
   if (!Array.isArray(db.resetRequests)) db.resetRequests = [];
   db.nextIds.resetRequest = db.nextIds.resetRequest || 1;
+  // "Alert from members": channel switches, the time of the last email/SMS alert, and a short delivery log.
+  db.alertSettings = Object.assign({ emailEnabled: true, smsEnabled: true, lastSentAt: null, siteUrl: "" }, db.alertSettings || {});
+  if (!Array.isArray(db.alertLog)) db.alertLog = [];
+  db.nextIds.alertLog = db.nextIds.alertLog || 1;
   // Branding: admin-set primary/accent colors and an optional logo, applied
   // across every page (they're just CSS custom properties overridden at
   // runtime). Defaults match the original hardcoded styles.css values, so a
@@ -1681,6 +1686,16 @@ app.post("/api/auth/signup", async (req, res) => {
   if (String(password).length < 6) {
     return res.status(400).json({ error: "Password must be at least 6 characters" });
   }
+  // The secret code is mandatory for every new account: it is what the member uses to recover their own password
+  // later. (For a profile the committee pre-loaded WITH a claim code, the same box carries that code, and the member
+  // then sets a personal secret code of their own at first login - see the claim check below.)
+  const secretCode = String(req.body.recoveryPin == null ? "" : req.body.recoveryPin).trim();
+  if (secretCode.length < MIN_PIN_LENGTH) {
+    return res.status(400).json({ code: "secret_code_required", error: `Please choose a secret code of at least ${MIN_PIN_LENGTH} characters. You will need it to recover your password if you forget it.` });
+  }
+  if (secretCode === String(password)) {
+    return res.status(400).json({ code: "secret_code_same_as_password", error: "Your secret code must be different from your password." });
+  }
   // Mirrors the required checkbox on the sign-up form - re-checked here too
   // so a direct API call can't skip agreeing to the Terms & Conditions.
   if (agreeTerms !== true) {
@@ -1720,6 +1735,7 @@ app.post("/api/auth/signup", async (req, res) => {
   // so the read -> mutate -> write below has no await in it at all - see
   // the comment above this handler.
   const passwordHash = await bcrypt.hash(password, 10);
+  const secretCodeHash = await bcrypt.hash(secretCode, 10);
   // What the member typed here is the CLUB ID printed on the family's
   // membership card - the club issues one per household, not one per
   // person, so more than one person may legitimately "sign up with" the
@@ -1834,6 +1850,9 @@ app.post("/api/auth/signup", async (req, res) => {
     ageGroup: AgeUtils.ageInfo({ birthDate: finalBirthDate }).ageGroup,
     email: trimmedEmail || (claiming ? claiming.email : "") || "",
     passwordHash,
+    // Self-chosen secret code (recovery PIN). When the box carried a committee-issued claim code instead, the
+    // member has none yet and is asked to set one right after logging in.
+    recoveryPinHash: claiming && claiming.claimCodeHash ? null : secretCodeHash,
     dependents: (claiming && claiming.dependents) || [],
     nickname: (claiming && claiming.nickname) || "",
     createdAt: (claiming && claiming.createdAt) || new Date().toISOString(),
@@ -2125,8 +2144,9 @@ app.post("/api/auth/passkey-login", (req, res) => {
   logActivity(db, { actorType: "member", actorId: member.membershipNumber, actorName: member.name, action: "member_login", details: "passkey" });
   writeDb(db);
   const token = createSession("member", member.membershipNumber, undefined, req);
+  { const ps = sessions.get(token); if (ps) { ps.via = "passkey"; persistSessions(); } }
   setSessionCookie(req, res, token);
-  res.json({ member: publicMember(member) });
+  res.json({ member: { ...publicMember(member), signedInWithPasskey: true } });
 });
 
 // ---------------------------------------------------------- staff sign-in ----
@@ -2308,7 +2328,7 @@ app.get("/api/auth/me", (req, res) => {
   if (session.type === "member") {
     const member = db.members[session.id];
     if (!member) return res.status(401).json({ error: "Not signed in" });
-    return res.json({ type: "member", member: publicMember(member) });
+    return res.json({ type: "member", member: { ...publicMember(member), ...(session.via === "passkey" ? { signedInWithPasskey: true } : {}) } });
   }
   const staff = db.staffAccounts[session.id];
   if (!staff || staff.disabled) return res.status(401).json({ error: "Not signed in" });
@@ -3273,13 +3293,12 @@ app.post("/api/me/recovery-pin", requireMember, async (req, res) => {
     return res.status(401).json({ error: "Current password is incorrect" });
   }
   const trimmedPin = String(pin || "").trim();
-  let recoveryPinHash = null;
-  if (trimmedPin) {
-    if (trimmedPin.length < MIN_PIN_LENGTH) {
-      return res.status(400).json({ error: `Recovery PIN must be at least ${MIN_PIN_LENGTH} characters` });
-    }
-    recoveryPinHash = await bcrypt.hash(trimmedPin, 10);
+  // Members must always keep a secret code, so it can be changed but no longer removed.
+  if (!trimmedPin) return res.status(400).json({ error: "A secret code is required - you can change it but not remove it" });
+  if (trimmedPin.length < MIN_PIN_LENGTH) {
+    return res.status(400).json({ error: `Secret code must be at least ${MIN_PIN_LENGTH} characters` });
   }
+  const recoveryPinHash = await bcrypt.hash(trimmedPin, 10);
   // Re-read right before the write - see the comment in POST /api/auth/login.
   const db = readDb();
   const member = db.members[req.member.membershipNumber];
@@ -3287,6 +3306,35 @@ app.post("/api/me/recovery-pin", requireMember, async (req, res) => {
   member.recoveryPinHash = recoveryPinHash;
   writeDb(db);
   res.json({ ok: true, hasRecoveryPin: !!member.recoveryPinHash });
+});
+
+// First-time secret code for a member who has none (older accounts, or a claimed pre-loaded profile). Used by the
+// non-skippable screen shown right after login. Needs the current password, except for a session that was just
+// opened with Face ID / fingerprint (the phone already proved who it is), so a passkey user who forgot the password
+// is never stuck. Once a code exists it can only be changed through /api/me/recovery-pin.
+app.post("/api/me/secret-code", requireMember, async (req, res) => {
+  const session = getSession(req);
+  const { password, pin } = req.body || {};
+  if (req.member.recoveryPinHash) return res.status(409).json({ error: "You already have a secret code. You can change it from Member Profile." });
+  const viaPasskey = !!(session && session.via === "passkey");
+  if (!viaPasskey) {
+    if (!(await bcrypt.compare(String(password || ""), req.member.passwordHash))) {
+      recordLoginFailure(req.ip);
+      return res.status(401).json({ error: "Current password is incorrect" });
+    }
+  }
+  const trimmedPin = String(pin || "").trim();
+  if (trimmedPin.length < MIN_PIN_LENGTH) return res.status(400).json({ error: `Secret code must be at least ${MIN_PIN_LENGTH} characters` });
+  if (password && trimmedPin === String(password)) return res.status(400).json({ error: "Your secret code must be different from your password." });
+  const recoveryPinHash = await bcrypt.hash(trimmedPin, 10);
+  const db = readDb();
+  const member = db.members[req.member.membershipNumber];
+  if (!member) return res.status(401).json({ error: "Please log in" });
+  if (member.recoveryPinHash) return res.status(409).json({ error: "You already have a secret code." });
+  member.recoveryPinHash = recoveryPinHash;
+  logActivity(db, { actorType: "member", actorId: member.membershipNumber, actorName: member.name, action: "member.secret_code_set", details: viaPasskey ? "set at login (Face ID session)" : "set at login" });
+  writeDb(db);
+  res.json({ ok: true, member: publicMember(member) });
 });
 
 // Records the logged-in member's acceptance of whatever Terms & Conditions
@@ -3512,8 +3560,10 @@ app.post("/api/auth/forgot-request", (req, res) => {
     db.resetRequests = [...closed, ...open].sort((a, b) => a.id - b.id);
   }
   logActivity(db, { actorType: "member", actorId: num, actorName: member.name, action: "member.password_reset_requested", details: `${member.name} (#${num}) asked for a new password by mobile number` });
+  db.alertSettings.siteUrl = `${req.protocol}://${req.get("host")}`;
   writeDb(db);
   res.json({ ok: true, already: false, loginId: num });
+  scheduleAlerts();
 });
 
 // Committee side (Admin > Members). Issuing the password itself reuses
@@ -3543,6 +3593,167 @@ app.post("/api/admin/reset-requests/:id/dismiss", requireStaffRole("admin"), (re
   writeDb(db);
   res.json({ ok: true });
 });
+
+// ---------------------------------------------------------------------------
+// ALERT FROM MEMBERS - committee notifications by email and SMS
+// ---------------------------------------------------------------------------
+// The Admin "Alert from members" tab always shows every open request. On top of that, each committee member can
+// opt in to an email and/or SMS whenever something new arrives. To avoid floods the first alert goes out at once
+// and anything arriving in the next ALERT_GROUP_MS (15 minutes) is grouped into one follow-up. Messages never carry
+// passwords or personal details, only a count and where to look. A failed email/SMS never loses the request:
+// it is on the page either way. Sending lives in alerts.js; secrets come from Railway variables.
+let alertTimer = null;
+let alertFlushing = false;
+function alertWindowMs() {
+  const v = process.env.ALERT_GROUP_MS;
+  const n = v === undefined || v === "" ? NaN : Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : 15 * 60 * 1000;
+}
+const pendingAlertItems = (db) => (db.resetRequests || []).filter((r) => r.status === "open" && !r.notifiedAt);
+function scheduleAlerts() {
+  if (alertTimer) return;
+  let db;
+  try { db = readDb(); } catch (e) { return; }
+  if (!pendingAlertItems(db).length) return;
+  const last = db.alertSettings && db.alertSettings.lastSentAt ? Date.parse(db.alertSettings.lastSentAt) : 0;
+  const wait = Math.max(0, (last || 0) + alertWindowMs() - Date.now());
+  alertTimer = setTimeout(() => {
+    alertTimer = null;
+    flushAlerts().catch((e) => console.error("alert flush failed:", e.message));
+  }, wait);
+  if (alertTimer.unref) alertTimer.unref();
+}
+// Committee members who can see member requests and have opted in, per channel.
+function alertRecipients(db) {
+  const out = [];
+  const st = db.alertSettings || {};
+  const emailOn = st.emailEnabled !== false && Alerts.emailMode() !== "none";
+  const smsOn = st.smsEnabled !== false && Alerts.smsMode() !== "none";
+  for (const a of Object.values(db.staffAccounts || {})) {
+    if (!a || a.disabled || !Sec.effectiveModules(a).members) continue;
+    if (emailOn && a.alertEmailOn && Alerts.isEmail(a.alertEmail)) out.push({ staff: a.username, channel: "email", to: a.alertEmail.trim() });
+    if (smsOn && a.alertSmsOn && Alerts.cleanSmsNumber(a.alertPhone)) out.push({ staff: a.username, channel: "sms", to: Alerts.cleanSmsNumber(a.alertPhone) });
+  }
+  return out;
+}
+function pushAlertLog(db, entry) {
+  db.alertLog.push({ id: db.nextIds.alertLog++, at: new Date().toISOString(), ...entry });
+  if (db.alertLog.length > 200) db.alertLog = db.alertLog.slice(-200);
+}
+async function deliverAlert(recipient, msgs) {
+  return recipient.channel === "email"
+    ? Alerts.sendEmail({ to: recipient.to, subject: msgs.subject, text: msgs.text, html: msgs.html })
+    : Alerts.sendSms({ to: recipient.to, text: msgs.sms });
+}
+async function flushAlerts() {
+  if (alertFlushing) return;
+  alertFlushing = true;
+  try {
+    const db = readDb();
+    const items = pendingAlertItems(db);
+    if (!items.length) return;
+    const recips = alertRecipients(db);
+    const now = new Date().toISOString();
+    // Mark first and save, so a slow mail server can never cause the same alert to be sent twice.
+    for (const r of items) r.notifiedAt = now;
+    db.alertSettings.lastSentAt = now;
+    writeDb(db);
+    if (!recips.length) return;
+    const msgs = Alerts.alertMessages({ count: items.length, siteUrl: process.env.PUBLIC_URL || db.alertSettings.siteUrl });
+    const results = [];
+    for (const rc of recips) {
+      const r = await deliverAlert(rc, msgs);
+      results.push({ rc, r });
+    }
+    const db2 = readDb();
+    for (const { rc, r } of results) {
+      pushAlertLog(db2, { channel: rc.channel, staff: rc.staff, to: rc.channel === "email" ? Alerts.maskEmail(rc.to) : Alerts.maskPhone(rc.to), kind: "password_request", count: items.length, status: r.ok ? "sent" : "failed", error: r.ok ? "" : r.error });
+    }
+    writeDb(db2);
+  } finally {
+    alertFlushing = false;
+    scheduleAlerts();
+  }
+}
+const alertMine = (a) => ({ alertEmail: a.alertEmail || "", alertPhone: a.alertPhone || "", alertEmailOn: !!a.alertEmailOn, alertSmsOn: !!a.alertSmsOn });
+const alertTestLast = new Map();
+
+app.get("/api/admin/alerts", requireStaffRole("admin"), (req, res) => {
+  const db = req.db;
+  const st = db.alertSettings || {};
+  const chan = (mode, enabled) => ({ configured: mode !== "none", mode, enabled: enabled !== false });
+  const rcs = alertRecipients(db);
+  res.set("Cache-Control", "no-store");
+  res.json({
+    channels: { email: chan(Alerts.emailMode(), st.emailEnabled), sms: chan(Alerts.smsMode(), st.smsEnabled) },
+    mine: alertMine(req.staff),
+    canConfigure: Sec.isFullAdmin(req.staff),
+    groupMinutes: Math.round((alertWindowMs() / 60000) * 100) / 100,
+    waiting: pendingAlertItems(db).length,
+    recipients: { email: rcs.filter((x) => x.channel === "email").length, sms: rcs.filter((x) => x.channel === "sms").length },
+    open: (db.resetRequests || []).filter((r) => r.status === "open").length,
+    log: (db.alertLog || []).slice(-30).reverse(),
+  });
+});
+app.put("/api/admin/alerts/me", requireStaffRole("admin"), (req, res) => {
+  const b = req.body || {};
+  const email = String(b.alertEmail || "").trim();
+  const phone = String(b.alertPhone || "").trim();
+  if (email && !Alerts.isEmail(email)) return res.status(400).json({ error: "That email address does not look right" });
+  if (phone && !Alerts.cleanSmsNumber(phone)) return res.status(400).json({ error: "That mobile number does not look right (8-15 digits, optional +)" });
+  const emailOn = b.alertEmailOn === true;
+  const smsOn = b.alertSmsOn === true;
+  if (emailOn && !email) return res.status(400).json({ error: "Enter your email address to receive email alerts" });
+  if (smsOn && !phone) return res.status(400).json({ error: "Enter your mobile number to receive SMS alerts" });
+  const db = readDb();
+  const a = db.staffAccounts[req.staff.username];
+  if (!a) return res.status(404).json({ error: "Account not found" });
+  a.alertEmail = email;
+  a.alertPhone = phone ? Alerts.cleanSmsNumber(phone) : "";
+  a.alertEmailOn = emailOn;
+  a.alertSmsOn = smsOn;
+  logActivity(db, { actorType: "staff", actorId: a.username, actorName: a.name, action: "staff.alert_settings", details: `email ${emailOn ? "on" : "off"}, SMS ${smsOn ? "on" : "off"}` });
+  writeDb(db);
+  res.json({ ok: true, mine: alertMine(a) });
+});
+app.put("/api/admin/alerts/settings", requireStaffRole("admin"), (req, res) => {
+  if (!Sec.isFullAdmin(req.staff)) return res.status(403).json({ error: "Only a full administrator can change this", code: "beyond_actor" });
+  const b = req.body || {};
+  const db = readDb();
+  if (typeof b.emailEnabled === "boolean") db.alertSettings.emailEnabled = b.emailEnabled;
+  if (typeof b.smsEnabled === "boolean") db.alertSettings.smsEnabled = b.smsEnabled;
+  logActivity(db, { actorType: "staff", actorId: req.staff.username, actorName: req.staff.name, action: "settings.alert_channels", details: `email ${db.alertSettings.emailEnabled ? "on" : "off"}, SMS ${db.alertSettings.smsEnabled ? "on" : "off"}` });
+  writeDb(db);
+  res.json({ ok: true, emailEnabled: db.alertSettings.emailEnabled, smsEnabled: db.alertSettings.smsEnabled });
+});
+// Sends a test to the caller's own saved address / number, whichever channels are set up on the server.
+app.post("/api/admin/alerts/test", requireStaffRole("admin"), async (req, res) => {
+  const me = req.staff;
+  const last = alertTestLast.get(me.username) || 0;
+  const gap = process.env.ALERT_GROUP_MS !== undefined ? 0 : 15000; // tests set ALERT_GROUP_MS; real servers wait 15 s
+  if (Date.now() - last < gap) return res.status(429).json({ error: "Please wait a few seconds before sending another test" });
+  alertTestLast.set(me.username, Date.now());
+  const msgs = Alerts.testMessages();
+  const out = {};
+  const todo = [];
+  if (Alerts.isEmail(me.alertEmail)) todo.push({ channel: "email", to: me.alertEmail.trim() });
+  if (Alerts.cleanSmsNumber(me.alertPhone)) todo.push({ channel: "sms", to: Alerts.cleanSmsNumber(me.alertPhone) });
+  if (!todo.length) return res.status(400).json({ error: "Save your email address or mobile number first" });
+  for (const rc of todo) {
+    const r = await deliverAlert(rc, { subject: msgs.subject, text: msgs.text, html: undefined, sms: msgs.sms });
+    out[rc.channel] = r.ok ? { ok: true } : { ok: false, error: r.error };
+  }
+  const db = readDb();
+  for (const rc of todo) {
+    pushAlertLog(db, { channel: rc.channel, staff: me.username, to: rc.channel === "email" ? Alerts.maskEmail(rc.to) : Alerts.maskPhone(rc.to), kind: "test", count: 0, status: out[rc.channel].ok ? "sent" : "failed", error: out[rc.channel].error || "" });
+  }
+  writeDb(db);
+  res.json({ results: out });
+});
+// Automated tests only: what the test drivers would have sent.
+if (process.env.ALERT_MAIL_DRIVER === "test" || process.env.ALERT_SMS_DRIVER === "test") {
+  app.get("/api/admin/alerts/test-outbox", requireStaffRole("admin"), (req, res) => res.json({ outbox: Alerts.outbox }));
+}
 
 app.post("/api/auth/staff-forgot-password", async (req, res) => {
   if (loginRateLimitCheck(req, res)) return;
@@ -12961,5 +13172,6 @@ SECURITY_CFG = normalizeSecurity(readDb().security);
 try { const bootDb = readDb(); if (assignMissingIds(bootDb)) { writeDb(bootDb); console.log("Assigned member IDs and event numbers to existing records."); } } catch (e) { console.error("ID backfill failed:", e.message); }
 app.listen(PORT, () => {
   console.log(`MyAhlawy points system running at http://localhost:${PORT}`);
+  scheduleAlerts();
   startCloudBackupScheduler();
 });
