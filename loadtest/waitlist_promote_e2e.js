@@ -38,13 +38,13 @@ const prime = async (jar) => { await api("/", { jar }); return jar; };
   };
   const mk = async (name, extra = {}) => {
     const form = new FormData();
-    form.set("nameEn", name + " " + stamp); form.set("nameAr", "فعالية " + name + " " + stamp); form.set("sport", "Padel"); form.set("date", "2026-12-20");
+    form.set("nameEn", name + " " + stamp); form.set("nameAr", "فعالية " + name + " " + stamp); form.set("sport", "Padel"); form.set("date", new Date().toISOString().slice(0, 10));
     for (const [k, v] of Object.entries(extra)) form.set(k, v);
     return api("/api/events", { method: "POST", jar: admin, form });
   };
   const edit = async (id, name, extra) => {
     const form = new FormData();
-    form.set("nameEn", name + " " + stamp); form.set("nameAr", "فعالية " + name + " " + stamp); form.set("sport", "Padel"); form.set("date", "2026-12-20");
+    form.set("nameEn", name + " " + stamp); form.set("nameAr", "فعالية " + name + " " + stamp); form.set("sport", "Padel"); form.set("date", new Date().toISOString().slice(0, 10));
     for (const [k, v] of Object.entries(extra)) form.set(k, v);
     return api(`/api/events/${id}`, { method: "PUT", jar: admin, form });
   };

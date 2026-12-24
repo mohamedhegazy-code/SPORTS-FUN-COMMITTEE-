@@ -40,7 +40,7 @@ const prime = async (jar) => { await api("/", { jar }); return jar; };
 const admin = newJar();
 const A = (p, m = "GET", b) => api(p, { method: m, jar: admin, body: b });
 
-async function mkEvent(nameEn, nameAr, { date = "2026-12-15", max } = {}) {
+async function mkEvent(nameEn, nameAr, { date = new Date().toISOString().slice(0, 10), max } = {}) {
   const f = new FormData();
   f.set("nameEn", nameEn); f.set("nameAr", nameAr); f.set("sport", "Chess"); f.set("date", date);
   if (max) f.set("maxCapacity", String(max));

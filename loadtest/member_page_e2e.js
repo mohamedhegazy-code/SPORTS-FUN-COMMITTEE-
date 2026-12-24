@@ -2,8 +2,10 @@
 // Usage: BASE_URL=http://localhost:3951 node member_page_e2e.js
 "use strict";
 const { chromium } = require("/opt/node-tools/node_modules/playwright");
-const jsQR = require("/home/claude/work46/node_modules/jsqr");
-const { PNG } = require("/home/claude/work46/node_modules/pngjs");
+// jsqr + pngjs: from the project, /opt/node-tools, or /tmp/qrdeps (npm i jsqr pngjs there)
+const dep = (n) => { for (const b of ["", "/opt/node-tools/node_modules/", "/tmp/qrdeps/node_modules/"]) { try { return require(b + n); } catch (e) { /* next */ } } throw new Error("Missing " + n + " - run: cd /tmp/qrdeps && npm i jsqr pngjs"); };
+const jsQR = dep("jsqr");
+const { PNG } = dep("pngjs");
 const fs = require("fs");
 const BASE = process.env.BASE_URL || "http://localhost:3951";
 const ADMIN_USER = process.env.ADMIN_USER || "e2eadmin", ADMIN_PASS = process.env.ADMIN_PASS || "E2ETest!2026xyz";

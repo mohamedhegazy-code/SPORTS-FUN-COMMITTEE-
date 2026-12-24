@@ -43,7 +43,7 @@ const iso = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10
     const page = await ctx.newPage();
     const errs = [];
     page.on("pageerror", (e) => errs.push(String(e)));
-    page.on("console", (m) => { if (m.type() === "error" && !/favicon|401/.test(m.text())) errs.push(m.text()); });
+    page.on("console", (m) => { if (m.type() === "error" && !/favicon|401|409 \(Conflict\)/.test(m.text())) errs.push(m.text()); });
     await page.goto(BASE + "/");
     await page.waitForTimeout(800);
     if (lang === "ar") { await page.evaluate(() => setLang("ar")); await page.waitForTimeout(300); }

@@ -157,7 +157,7 @@ async function createEvent(admin, fields = {}) {
   form.set("nameEn", fields.nameEn || `Platform Event ${Date.now()}_${Math.floor(Math.random() * 1e6)}`);
   form.set("nameAr", fields.nameAr || "فعالية");
   form.set("sport", fields.sport || "Padel");
-  form.set("date", fields.date || "2026-12-20");
+  form.set("date", fields.date || new Date().toISOString().slice(0, 10));
   if (fields.maxCapacity !== undefined) form.set("maxCapacity", String(fields.maxCapacity));
   if (fields.minCapacity !== undefined) form.set("minCapacity", String(fields.minCapacity));
   if (fields.endDate !== undefined) form.set("endDate", fields.endDate);

@@ -41,7 +41,7 @@ async function main() {
 
   async function mkEvent(jar, name, extra = {}, method = "POST", id = "") {
     const f = new FormData();
-    f.set("nameEn", `${name} ${RUN}`); f.set("nameAr", `${name} ${RUN}`); f.set("sport", "Tennis"); f.set("date", "2026-12-20");
+    f.set("nameEn", `${name} ${RUN}`); f.set("nameAr", `${name} ${RUN}`); f.set("sport", "Tennis"); f.set("date", new Date().toISOString().slice(0, 10));
     for (const [k, v] of Object.entries(extra)) f.set(k, String(v));
     return api(`/api/events${id ? "/" + id : ""}`, { method, jar, body: f, isForm: true });
   }
