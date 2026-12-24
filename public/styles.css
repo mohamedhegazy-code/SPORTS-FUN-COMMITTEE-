@@ -2135,3 +2135,74 @@ button.primary.small { padding: 5px 12px; font-size: 0.78rem; margin-top: 0; }
 .scan-net-report .snr-head { font-weight: 700; margin-bottom: 4px; }
 .scan-net-report ul { margin: 4px 0 8px; padding-inline-start: 20px; }
 .scan-net .hidden, .scan-net-report.hidden { display: none; }
+
+/* ===== My Journey + Champions ===== */
+.jy-dim { color: var(--muted); }
+.jy-small { font-size: 0.78rem; }
+.jy-big { font-size: 1.6rem; font-weight: 800; color: var(--red); font-variant-numeric: tabular-nums; }
+.jy-stats { margin-bottom: 14px; }
+.jy-stat.good .n { color: #1b7a3e; }
+.jy-stat.warn .n { color: #b45309; }
+.jy-stat.gold .n { color: #b8860b; }
+.jy-rec { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.jy-rec .stat { min-width: 0; }
+.jy-streak { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: #fffaf3; }
+.jy-flame { width: 38px; height: 38px; color: #e8590c; flex: 0 0 auto; }
+.jy-flame svg { width: 100%; height: 100%; }
+.jy-sports { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+.jy-sport { border: 1px solid var(--border); border-radius: 10px; padding: 14px; background: #fff; display: flex; flex-direction: column; gap: 8px; }
+.jy-sport-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.jy-sport-foot { display: flex; justify-content: space-between; gap: 8px; font-size: 0.82rem; flex-wrap: wrap; }
+.jy-rank { font-weight: 700; color: var(--red); }
+.jy-lvl { font-size: 0.72rem; font-weight: 700; padding: 2px 10px; border-radius: 999px; color: #fff; letter-spacing: 0.03em; }
+.lvl-rookie { background: #8a8a8a; }
+.lvl-bronze { background: #a8693a; }
+.lvl-silver { background: #8392a3; }
+.lvl-gold { background: #c9971c; }
+.lvl-platinum { background: #3f8aa6; }
+.jy-bar { height: 9px; border-radius: 999px; background: #ece8e2; overflow: hidden; }
+.jy-bar-s { height: 5px; margin-top: 6px; }
+.jy-fill { display: block; height: 100%; border-radius: 999px; background: var(--red); }
+.jy-fill.lvl-rookie { background: #8a8a8a; }
+.jy-fill.lvl-bronze { background: #a8693a; }
+.jy-fill.lvl-silver { background: #8392a3; }
+.jy-fill.lvl-gold { background: #c9971c; }
+.jy-fill.lvl-platinum { background: #3f8aa6; }
+.jy-list { display: flex; flex-direction: column; }
+.jy-row { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.jy-row:last-child { border-bottom: none; }
+.jy-row-main { flex: 1 1 200px; min-width: 0; }
+.jy-pts { font-weight: 700; color: #1b7a3e; font-size: 0.85rem; }
+.jy-pill { font-size: 0.74rem; font-weight: 700; padding: 2px 10px; border-radius: 999px; background: #eee9e2; color: #4a4a4a; white-space: nowrap; }
+.jy-pill.p1 { background: #f6e3a1; color: #6b4e00; }
+.jy-pill.p2 { background: #dfe5ec; color: #3b4755; }
+.jy-pill.p3 { background: #efd2b8; color: #6b3b14; }
+.jy-st { font-size: 0.74rem; font-weight: 700; padding: 2px 10px; border-radius: 999px; white-space: nowrap; }
+.jy-st.st-attended { background: #dcf3e4; color: #14633a; }
+.jy-st.st-missed { background: #fbe0dd; color: #9b1c1c; }
+.jy-st.st-upcoming { background: #e3ecfb; color: #1d4ea0; }
+.jy-st.st-waitlist { background: #f1ece3; color: #6b5a3a; }
+.jy-badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 10px; }
+.jy-badge { border: 1px solid var(--border); border-radius: 10px; padding: 12px 10px; text-align: center; background: #fff; }
+.jy-badge.off { opacity: 0.55; filter: grayscale(0.7); }
+.jy-badge.off.next { opacity: 0.9; filter: none; border-style: dashed; border-color: var(--red); }
+.jy-badge-name { font-weight: 700; margin: 6px 0 2px; font-size: 0.9rem; }
+.jy-medal { width: 46px; height: 46px; border-radius: 50%; margin: 0 auto; display: grid; place-items: center; color: #fff; background: #8a8a8a; }
+.jy-medal svg { width: 26px; height: 26px; }
+.jy-badge.on .g-attend { background: #1b7a3e; }
+.jy-badge.on .g-streak { background: #e8590c; }
+.jy-badge.on .g-habit { background: #7048b5; }
+.jy-badge.on .g-compete { background: #c9971c; }
+.jy-badge.on .g-level { background: #3f8aa6; }
+.jy-switch { display: flex; align-items: center; gap: 10px; font-weight: 600; cursor: pointer; }
+.jy-switch input { width: 20px; height: 20px; }
+.chm-sport h3 { margin: 14px 0 8px; font-size: 0.95rem; color: var(--muted); }
+.chm-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.chm-place { display: flex; align-items: center; gap: 12px; border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: #fff; }
+.chm-medal { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: #fff; flex: 0 0 auto; }
+.chm-medal.m-gold { background: #c9971c; }
+.chm-medal.m-silver { background: #8392a3; }
+.chm-medal.m-bronze { background: #a8693a; }
+.chm-who { min-width: 0; overflow-wrap: anywhere; }
+.chm-table td, .chm-table th { vertical-align: top; white-space: normal; }
+@media (max-width: 560px) { .jy-rec { grid-template-columns: repeat(2, 1fr); } .jy-sports { grid-template-columns: 1fr; } .jy-badges { grid-template-columns: repeat(2, 1fr); } }

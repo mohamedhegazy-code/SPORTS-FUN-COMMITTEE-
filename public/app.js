@@ -393,6 +393,8 @@ function switchTab(view) {
   // it here too means opening (or returning to) the tab always reflects
   // whatever event is currently selected, default or not.
   if (view === "committee") loadCommittee();
+  if (view === "journey" && typeof jyLoad === "function") jyLoad();
+  if (view === "champions" && typeof chmLoad === "function") chmLoad();
   if (view === "scan") loadCheckinRoster();
   if (view === "mypoints" && CURRENT_SESSION && CURRENT_SESSION.type === "member") loadMyChat();
   if (view === "admin" && CURRENT_SESSION && CURRENT_SESSION.type === "staff" && CURRENT_SESSION.staff.role === "admin") {
@@ -491,6 +493,8 @@ function setLang(lang) {
   renderPublicCommittee(COMMITTEE_PUBLIC_DATA);
   renderCommitteeAdminList();
   renderReports();
+  if (typeof jyRerender === "function") jyRerender();
+  if (typeof chmRerender === "function") chmRerender();
   renderAgeReportBuilder();
   if (RB && RB.meta) rbEnsure().catch(() => {});
   if (typeof BD !== "undefined" && BD.items.length) { bdLabelMonths(); bdRender(); }
@@ -1363,6 +1367,10 @@ function updateUIForSession() {
   // A partner has no use for the gate scanner.
   const scanTabBtn = document.querySelector('.tab-btn[data-view="scan"]');
   if (scanTabBtn) scanTabBtn.classList.toggle("hidden", isPartnerRole);
+  // My Journey is a member-only page
+  const journeyTabBtn = document.getElementById("tab-journey-btn");
+  if (journeyTabBtn) journeyTabBtn.classList.toggle("hidden", !isMember);
+  if (typeof jySessionChanged === "function") jySessionChanged(isMember);
   document.querySelectorAll(".partner-tab-only").forEach((el) => el.classList.toggle("hidden", !isPartnerRole));
   // Creating events: the admin, or an event head the admin authorised.
   const canCreateEvents = isAdmin || (isTournamentRole && CURRENT_SESSION.staff.canCreateEvents === true);
