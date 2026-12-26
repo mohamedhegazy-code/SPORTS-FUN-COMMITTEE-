@@ -2360,3 +2360,4 @@ button.primary.small { padding: 5px 12px; font-size: 0.78rem; margin-top: 0; }
 .vid-actions .secondary { margin-top: 0; padding: 6px 12px; font-size: 0.82rem; }
 .vid-wa { font-size: 0.82rem; text-decoration: none; color: #128c4a; font-weight: 600; }
 .vid-flash { box-shadow: 0 0 0 3px var(--primary, #c8102e); }
+.vid-is-hidden { opacity: 0.55; }

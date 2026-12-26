@@ -5195,6 +5195,8 @@ function activityActionLabel(action) {
     event_deleted: "alActionEventDeleted",
     video_added: "alActionVideoAdded",
     video_deleted: "alActionVideoDeleted",
+    video_hidden: "alActionVideoHidden",
+    video_shown: "alActionVideoShown",
     event_registration_toggled: "alActionEventRegistrationToggled",
     event_registered: "alActionEventRegistered",
     event_waitlisted: "alActionEventWaitlisted",
@@ -13530,7 +13532,7 @@ async function loadVideosAdminList() {
 function renderVideosAdminList() {
   const wrap = document.getElementById("vid-admin-list");
   if (!wrap) return;
-  wrap.innerHTML = VIDEOS_ADMIN_DATA.map((v, i) => `<div class="content-admin-item" data-id="${v.id}">
+  wrap.innerHTML = VIDEOS_ADMIN_DATA.map((v, i) => `<div class="content-admin-item${v.visibility === "hidden" ? " vid-is-hidden" : ""}" data-id="${v.id}">
     <div style="display:flex;align-items:center;gap:8px;min-width:0;">
       ${v.poster ? `<img src="${escapeAttr(v.poster)}" alt="" style="width:56px;height:36px;border-radius:6px;object-fit:cover;" />` : ""}
       <div style="min-width:0;">
@@ -13541,12 +13543,16 @@ function renderVideosAdminList() {
     <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
       <button class="secondary vid-move" data-id="${v.id}" data-dir="up" ${i === 0 ? "disabled" : ""} style="margin-top:0;padding:4px 8px;font-size:0.75rem;">&uarr;</button>
       <button class="secondary vid-move" data-id="${v.id}" data-dir="down" ${i === VIDEOS_ADMIN_DATA.length - 1 ? "disabled" : ""} style="margin-top:0;padding:4px 8px;font-size:0.75rem;">&darr;</button>
+      <button class="secondary vid-toggle" data-id="${v.id}" data-hidden="${v.visibility === "hidden" ? "0" : "1"}" style="margin-top:0;">${escapeAttr(t(v.visibility === "hidden" ? "btnShowVideo" : "btnHideVideo"))}</button>
       <button class="secondary vid-edit" data-id="${v.id}" style="margin-top:0;">${escapeAttr(t("btnEdit"))}</button>
       <button class="secondary vid-delete" data-id="${v.id}" style="margin-top:0;">${escapeAttr(t("btnRemove"))}</button>
     </div>
   </div>`).join("");
   wrap.querySelectorAll(".vid-move").forEach((b) => b.addEventListener("click", async () => {
     try { await api("/api/admin/videos/" + b.dataset.id + "/move", { method: "PUT", body: JSON.stringify({ direction: b.dataset.dir }) }); await loadVideosAdminList(); } catch (e) { /* list stays */ }
+  }));
+  wrap.querySelectorAll(".vid-toggle").forEach((b) => b.addEventListener("click", async () => {
+    try { await api("/api/admin/videos/" + b.dataset.id + "/hidden", { method: "PUT", body: JSON.stringify({ hidden: b.dataset.hidden === "1" }) }); await loadVideosAdminList(); } catch (e) { showMsg(document.getElementById("vid-msg"), e.message, false); }
   }));
   wrap.querySelectorAll(".vid-delete").forEach((b) => b.addEventListener("click", async () => {
     if (!confirm(t("confirmDeleteVideo"))) return;
