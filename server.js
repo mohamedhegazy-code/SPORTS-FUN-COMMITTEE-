@@ -5926,6 +5926,19 @@ app.delete("/api/admin/videos/:id", requireStaffRole("admin"), (req, res) => {
   res.json({ ok: true });
 });
 
+// One-click show / hide from the admin list. Hiding remembers who could watch it, so showing restores that.
+app.put("/api/admin/videos/:id/hidden", requireStaffRole("admin"), (req, res) => {
+  const db = req.db;
+  const v = db.videos.find((x) => x.id === Number(req.params.id));
+  if (!v) return res.status(404).json({ error: "No such video" });
+  if (typeof req.body.hidden !== "boolean") return res.status(400).json({ error: "hidden must be true or false" });
+  if (req.body.hidden && v.visibility !== "hidden") { v.shownAs = v.visibility; v.visibility = "hidden"; }
+  else if (!req.body.hidden && v.visibility === "hidden") { v.visibility = VIDEO_VISIBILITIES.includes(v.shownAs) && v.shownAs !== "hidden" ? v.shownAs : "public"; delete v.shownAs; }
+  logActivity(db, { actorType: "staff", actorId: req.staff.username, actorName: req.staff.name, action: req.body.hidden ? "video_hidden" : "video_shown", details: v.titleEn || v.titleAr });
+  writeDb(db);
+  res.json(videoPublicShape(v));
+});
+
 app.put("/api/admin/videos/:id/move", requireStaffRole("admin"), (req, res) => {
   const db = req.db;
   const v = db.videos.find((x) => x.id === Number(req.params.id));
