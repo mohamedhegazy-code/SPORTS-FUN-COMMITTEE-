@@ -102,7 +102,7 @@ const ROUTE_MODULES = [
   [/^\/api\/admin\/(report-builder|saved-reports)(\/|$)/, "reports"],
   [/^\/admin\/print\/(event|age-report|custom-report)(\/|$)/, "reports"],
   [/^\/api\/(news|spotlights)(\/|$)/, "content"],
-  [/^\/api\/admin\/(committee|terms)(\/|$)/, "content"],
+  [/^\/api\/admin\/(committee|terms|videos)(\/|$)/, "content"],
   [/^\/api\/(rules|ladder)(\/|$)/, "content"],
   [/^\/api\/admin\/landing(\/|$)/, "landing"],
   [/^\/api\/redemptions(\/|$)/, "points"],

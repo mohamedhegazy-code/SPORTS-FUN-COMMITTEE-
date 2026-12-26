@@ -279,6 +279,8 @@ app.use(
 // EVENT_UPLOADS_DIR below for why. This mount keeps their public URLs at
 // the same "/uploads/..." prefix clients already have stored, just backed
 // by data/uploads/ instead of public/uploads/.
+// Uploaded Videos-page files are only reachable through /api/videos/:id/file (it checks who may watch).
+app.use("/uploads/videos", (req, res) => res.status(404).end());
 app.use(
   "/uploads",
   express.static(path.join(__dirname, "data", "uploads"), {
@@ -776,6 +778,23 @@ function readDb() {
   // sequentially on creation, adjustable via the move-up/down admin
   // endpoints - see POST/PUT/DELETE /api/admin/committee below.
   db.nextIds.committeeMember = db.nextIds.committeeMember || 1;
+  // Videos page (public, no login): see the VIDEOS section further down.
+  db.nextIds.video = db.nextIds.video || 1;
+  db.videos = db.videos || [];
+  if (!db.videosSeeded) {
+    // The how-to clips that already ship with the site get a card on first run so the page is not empty.
+    const seed = [
+      ["كيف تسجّل في منصة أهلاوي", "How to register on MyAhlawy", "start", "/videos/how-to-register-ar.mp4", ""],
+      ["كيف تضيف فردًا من عائلتك", "How to add a family member", "start", "/videos/how-to-add-family-ar.mp4", "/videos/how-to-add-family-poster.jpg"],
+      ["كيف تسجّل فردًا من عائلتك في فعالية", "How to register a family member for an event", "activities", "/videos/how-to-register-family-ar.mp4", "/videos/how-to-register-family-poster.jpg"],
+      ["رمز الدخول QR: أين تجده وكيف تستخدمه (عربي)", "Entry QR code: where to find it and how to use it (Arabic)", "activities", "/videos/how-to-qr-entry-ar.mp4", "/videos/how-to-qr-entry-ar-poster.jpg"],
+      ["رمز الدخول QR: أين تجده وكيف تستخدمه (إنجليزي)", "Entry QR code: where to find it and how to use it (English)", "activities", "/videos/how-to-qr-entry-en.mp4", "/videos/how-to-qr-entry-en-poster.jpg"],
+    ];
+    seed.forEach(([titleAr, titleEn, category, file, poster], i) =>
+      db.videos.push({ id: db.nextIds.video++, titleEn, titleAr, descEn: "", descAr: "", category, visibility: "public", file, poster, order: i, sizeBytes: 0, createdAt: new Date().toISOString() })
+    );
+    db.videosSeeded = true;
+  }
   db.committee = db.committee || [];
   // Admin-editable section titles for the three tiers above - not baked
   // into i18n like most static UI text, since these are the club's own
@@ -5757,6 +5776,167 @@ app.put("/api/admin/committee/:id/move", requireStaffRole("admin"), (req, res) =
   const tmp = member.order;
   member.order = other.order;
   other.order = tmp;
+  writeDb(db);
+  res.json({ ok: true });
+});
+
+// -------------------------------------------------------------------------
+// VIDEOS PAGE: how-to and information videos anyone can watch without an
+// account. Each video has a visibility - "public" (everyone), "members" (a
+// logged-in member or staff), "staff" (staff only) or "hidden" (a draft only
+// admins see). Uploaded files live in data/uploads/videos (inside the
+// backed-up uploads folder) and are NOT reachable by URL directly: they are
+// streamed through /api/videos/:id/file, which checks the visibility and
+// supports Range requests so phones can seek. The clips that ship with the
+// site (public/videos/...) keep their static path and are always public.
+// -------------------------------------------------------------------------
+const VIDEO_UPLOADS_DIR = path.join(__dirname, "data", "uploads", "videos");
+fs.mkdirSync(VIDEO_UPLOADS_DIR, { recursive: true });
+const VIDEO_CATEGORIES = ["start", "security", "activities", "committee", "other"];
+const VIDEO_VISIBILITIES = ["public", "members", "staff", "hidden"];
+const uploadVideoMedia = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, file.fieldname === "video" ? VIDEO_UPLOADS_DIR : EVENT_UPLOADS_DIR),
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname || "").toLowerCase();
+      if (file.fieldname === "video") {
+        const safeExt = [".mp4", ".webm", ".mov", ".m4v"].includes(ext) ? ext : ".mp4";
+        return cb(null, `video-${Date.now()}-${crypto.randomBytes(8).toString("hex")}${safeExt}`);
+      }
+      const safeExt = [".jpg", ".jpeg", ".png", ".webp"].includes(ext) ? ext : ".jpg";
+      cb(null, `vposter-${Date.now()}-${crypto.randomBytes(6).toString("hex")}${safeExt}`);
+    },
+  }),
+  limits: { fileSize: 60 * 1024 * 1024, files: 2 },
+  fileFilter: (req, file, cb) => {
+    if (file.fieldname === "video") {
+      if (!/^video\//.test(file.mimetype)) return cb(new Error("Only video files (MP4, WebM, or MOV) are allowed"));
+      return cb(null, true);
+    }
+    if (!/^image\//.test(file.mimetype)) return cb(new Error("Only image files are allowed"));
+    cb(null, true);
+  },
+});
+function videoIsUploaded(v) { return !!v.file && !v.file.startsWith("/"); }
+function videoViewerLevel(req) {
+  const session = getSession(req);
+  if (!session) return 0;
+  if (session.type === "staff") return 3;
+  if (session.type === "member") return 2;
+  return 0;
+}
+const VIDEO_NEED = { public: 0, members: 2, staff: 3, hidden: 99 };
+function videoCanWatch(v, level) { return level >= (VIDEO_NEED[v.visibility] ?? 99); }
+function videoPublicShape(v) {
+  return {
+    id: v.id, titleEn: v.titleEn, titleAr: v.titleAr, descEn: v.descEn, descAr: v.descAr, category: v.category, visibility: v.visibility,
+    order: v.order, sizeBytes: v.sizeBytes || 0, createdAt: v.createdAt,
+    url: videoIsUploaded(v) ? `/api/videos/${v.id}/file` : v.file,
+    poster: v.poster || "",
+  };
+}
+function removeVideoFiles(v, { file = true, poster = true } = {}) {
+  if (file && videoIsUploaded(v)) fs.unlink(path.join(VIDEO_UPLOADS_DIR, path.basename(v.file)), () => {});
+  if (poster && v.poster && v.poster.startsWith("/uploads/events/")) fs.unlink(path.join(EVENT_UPLOADS_DIR, path.basename(v.poster)), () => {});
+}
+function cleanUploadedVideoFiles(req) {
+  const f = req.files || {};
+  for (const x of (f.video || [])) fs.unlink(x.path, () => {});
+  for (const x of (f.poster || [])) fs.unlink(x.path, () => {});
+}
+
+app.get("/api/videos", (req, res) => {
+  const db = readDb();
+  const level = videoViewerLevel(req);
+  res.json(db.videos.filter((v) => videoCanWatch(v, level)).sort((a, b) => a.order - b.order).map(videoPublicShape));
+});
+
+app.get("/api/videos/:id/file", (req, res) => {
+  const db = readDb();
+  const v = db.videos.find((x) => x.id === Number(req.params.id));
+  if (!v || !videoIsUploaded(v)) return res.status(404).json({ error: "No such video" });
+  if (!videoCanWatch(v, videoViewerLevel(req))) return res.status(videoViewerLevel(req) ? 403 : 401).json({ error: "Please log in to watch this video" });
+  const full = path.join(VIDEO_UPLOADS_DIR, path.basename(v.file));
+  if (!fs.existsSync(full)) return res.status(404).json({ error: "The video file is missing" });
+  // sendFile answers Range requests (needed for seeking and for Safari) and sets ETag/Last-Modified.
+  res.setHeader("Cache-Control", v.visibility === "public" ? "public, max-age=3600" : "private, no-cache");
+  res.sendFile(full);
+});
+
+app.get("/api/admin/videos", requireStaffRole("admin"), (req, res) => {
+  const db = req.db;
+  res.json(db.videos.slice().sort((a, b) => a.order - b.order).map(videoPublicShape));
+});
+
+function readVideoFields(body, existing) {
+  const titleEn = (body.titleEn || "").trim();
+  const titleAr = (body.titleAr || "").trim();
+  if (!titleEn && !titleAr) return { error: "A title (English or Arabic) is required" };
+  const category = body.category || (existing && existing.category) || "other";
+  if (!VIDEO_CATEGORIES.includes(category)) return { error: "A valid category is required" };
+  const visibility = body.visibility || (existing && existing.visibility) || "public";
+  if (!VIDEO_VISIBILITIES.includes(visibility)) return { error: "A valid visibility is required" };
+  return { titleEn, titleAr, descEn: (body.descEn || "").trim().slice(0, 600), descAr: (body.descAr || "").trim().slice(0, 600), category, visibility };
+}
+
+app.post("/api/admin/videos", requireStaffRole("admin"), uploadVideoMedia.fields([{ name: "video", maxCount: 1 }, { name: "poster", maxCount: 1 }]), (req, res) => {
+  const db = req.db;
+  const fields = readVideoFields(req.body || {}, null);
+  const vf = req.files && req.files.video && req.files.video[0];
+  if (fields.error || !vf) {
+    cleanUploadedVideoFiles(req);
+    return res.status(400).json({ error: fields.error || "A video file is required" });
+  }
+  const pf = req.files.poster && req.files.poster[0];
+  const maxOrder = db.videos.reduce((m, v) => Math.max(m, v.order), -1);
+  const video = {
+    id: db.nextIds.video++, ...fields, file: vf.filename, poster: pf ? `/uploads/events/${pf.filename}` : "", order: maxOrder + 1,
+    sizeBytes: vf.size, createdAt: new Date().toISOString(),
+  };
+  db.videos.push(video);
+  logActivity(db, { actorType: "staff", actorId: req.staff.username, actorName: req.staff.name, action: "video_added", details: video.titleEn || video.titleAr });
+  writeDb(db);
+  res.status(201).json(videoPublicShape(video));
+});
+
+app.put("/api/admin/videos/:id", requireStaffRole("admin"), uploadVideoMedia.fields([{ name: "video", maxCount: 1 }, { name: "poster", maxCount: 1 }]), (req, res) => {
+  const db = req.db;
+  const v = db.videos.find((x) => x.id === Number(req.params.id));
+  if (!v) { cleanUploadedVideoFiles(req); return res.status(404).json({ error: "No such video" }); }
+  const fields = readVideoFields(req.body || {}, v);
+  if (fields.error) { cleanUploadedVideoFiles(req); return res.status(400).json({ error: fields.error }); }
+  const vf = req.files && req.files.video && req.files.video[0];
+  const pf = req.files && req.files.poster && req.files.poster[0];
+  Object.assign(v, fields);
+  if (vf) { removeVideoFiles(v, { poster: false }); v.file = vf.filename; v.sizeBytes = vf.size; }
+  if (pf) { removeVideoFiles(v, { file: false }); v.poster = `/uploads/events/${pf.filename}`; }
+  else if (req.body.removePoster === "true") { removeVideoFiles(v, { file: false }); v.poster = ""; }
+  writeDb(db);
+  res.json(videoPublicShape(v));
+});
+
+app.delete("/api/admin/videos/:id", requireStaffRole("admin"), (req, res) => {
+  const db = req.db;
+  const v = db.videos.find((x) => x.id === Number(req.params.id));
+  if (!v) return res.status(404).json({ error: "No such video" });
+  removeVideoFiles(v);
+  db.videos = db.videos.filter((x) => x.id !== v.id);
+  logActivity(db, { actorType: "staff", actorId: req.staff.username, actorName: req.staff.name, action: "video_deleted", details: v.titleEn || v.titleAr });
+  writeDb(db);
+  res.json({ ok: true });
+});
+
+app.put("/api/admin/videos/:id/move", requireStaffRole("admin"), (req, res) => {
+  const db = req.db;
+  const v = db.videos.find((x) => x.id === Number(req.params.id));
+  if (!v) return res.status(404).json({ error: "No such video" });
+  const direction = req.body.direction;
+  if (direction !== "up" && direction !== "down") return res.status(400).json({ error: "direction must be 'up' or 'down'" });
+  const list = db.videos.slice().sort((a, b) => a.order - b.order);
+  const idx = list.findIndex((x) => x.id === v.id);
+  const other = list[direction === "up" ? idx - 1 : idx + 1];
+  if (!other) return res.json({ ok: true });
+  const tmp = v.order; v.order = other.order; other.order = tmp;
   writeDb(db);
   res.json({ ok: true });
 });
