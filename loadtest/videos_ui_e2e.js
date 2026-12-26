@@ -102,6 +102,15 @@ async function pageApi(page, p, method, body) {
   await vp.locator('.tab-btn[data-view="videos"]').click();
   await vp.waitForFunction(() => document.querySelectorAll(".vid-card").length === 5);
   ok(true, "hidden video disappears for visitors");
+  // one-click hide / show from the list (the video is hidden at this point, from the edit above)
+  const row = () => ap.locator("#vid-admin-list .content-admin-item", { hasText: "UI upload " + stamp });
+  ok(/Show/.test(await row().locator(".vid-toggle").textContent()), "hidden video offers Show");
+  await row().locator(".vid-toggle").click();
+  await ap.waitForFunction(() => !document.querySelector("#vid-admin-list .vid-is-hidden"), null, { timeout: 6000 });
+  ok(/Hide/.test(await row().locator(".vid-toggle").textContent()), "after Show the button says Hide");
+  await row().locator(".vid-toggle").click();
+  await ap.waitForFunction(() => document.querySelector("#vid-admin-list .vid-is-hidden"), null, { timeout: 6000 });
+  ok(/Show/.test(await row().locator(".vid-toggle").textContent()), "after Hide the button says Show");
   ap.once("dialog", (d) => d.accept());
   await ap.locator("#vid-admin-list .content-admin-item", { hasText: "UI upload " + stamp }).locator(".vid-delete").click();
   await ap.waitForFunction(() => document.querySelectorAll("#vid-admin-list .content-admin-item").length === 5, null, { timeout: 8000 });

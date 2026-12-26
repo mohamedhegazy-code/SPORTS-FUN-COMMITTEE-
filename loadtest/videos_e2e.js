@@ -141,6 +141,21 @@ const videoForm = (fields, { file = SAMPLE, name = "clip.mp4", type = "video/mp4
   ok(list[0].id === second && list[1].id === first, "move up swaps order", [first, second, list[0].id]);
   ok((await api(`/api/admin/videos/${second}/move`, { method: "PUT", jar: A, body: { direction: "sideways" } })).status === 400, "bad direction rejected");
 
+  section("Show / hide");
+  r = await api(`/api/admin/videos/${vStaff.id}/hidden`, { method: "PUT", jar: A, body: { hidden: true } });
+  ok(r.status === 200 && r.json.visibility === "hidden", "hide a staff-only video", r);
+  ok(!ids((await api("/api/videos", { jar: A })).json).includes(vStaff.id), "hidden: staff no longer sees it on the page");
+  r = await api(`/api/admin/videos/${vStaff.id}/hidden`, { method: "PUT", jar: A, body: { hidden: true } });
+  ok(r.status === 200 && r.json.visibility === "hidden", "hiding twice keeps it hidden");
+  r = await api(`/api/admin/videos/${vStaff.id}/hidden`, { method: "PUT", jar: A, body: { hidden: false } });
+  ok(r.status === 200 && r.json.visibility === "staff", "show restores the earlier visibility (staff)", r.json);
+  ok(ids((await api("/api/videos", { jar: A })).json).includes(vStaff.id), "shown again for staff");
+  const hidPub = (await api(`/api/admin/videos/${vHid.id}/hidden`, { method: "PUT", jar: A, body: { hidden: false } })).json;
+  ok(hidPub.visibility === "public", "a video created hidden shows as public", hidPub);
+  ok((await api(`/api/admin/videos/${vStaff.id}/hidden`, { method: "PUT", jar: A, body: { hidden: "yes" } })).status === 400, "bad value rejected");
+  ok((await api(`/api/admin/videos/${vStaff.id}/hidden`, { method: "PUT", jar: M, body: { hidden: true } })).status === 401, "a member cannot hide videos");
+  ok((await api(`/api/admin/videos/99999/hidden`, { method: "PUT", jar: A, body: { hidden: true } })).status === 404, "unknown id 404");
+
   section("Delete");
   const before = fs.readdirSync(path.join(__dirname, "..", "data", "uploads", "videos")).length;
   r = await api(`/api/admin/videos/${vPub.id}`, { method: "DELETE", jar: A });
