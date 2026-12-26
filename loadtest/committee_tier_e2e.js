@@ -47,6 +47,13 @@ const add = (nameEn, tier, titleEn) => { const f = new FormData(); f.set("nameEn
   const f4 = new FormData(); f4.set("nameEn", "Head " + stamp); f4.set("nameAr", "ع"); f4.set("titleEn", "x"); f4.set("titleAr", "ع"); f4.set("tier", "supreme"); f4.set("photoX", "999"); f4.set("photoZoom", "5"); f4.set("photoY", "abc");
   const cl = await api("/api/admin/committee/" + head.json.id, { method: "PUT", form: f4 });
   ok(cl.json.photoX === 100 && cl.json.photoZoom === 100 && cl.json.photoY === 20, "out-of-range framing is clamped, junk ignored", cl.json);
+  const f5 = new FormData(); f5.set("nameEn", "Head " + stamp); f5.set("nameAr", "ع"); f5.set("titleEn", "x"); f5.set("titleAr", "ع"); f5.set("tier", "supreme"); f5.set("photoFit", "true");
+  const fit = await api("/api/admin/committee/" + head.json.id, { method: "PUT", form: f5 });
+  ok(fit.json.photoFit === true, "'show the whole photo' can be switched on", fit.json);
+  const fit2 = await api("/api/admin/committee/" + head.json.id, { method: "PUT", form: f3 });
+  ok(fit2.json.photoFit === true, "an edit that doesn't mention it keeps it on", fit2.json);
+  const f6 = new FormData(); f6.set("nameEn", "Head " + stamp); f6.set("nameAr", "ع"); f6.set("titleEn", "x"); f6.set("titleAr", "ع"); f6.set("tier", "supreme"); f6.set("photoFit", "false");
+  ok((await api("/api/admin/committee/" + head.json.id, { method: "PUT", form: f6 })).json.photoFit === false, "and it can be switched off again");
   const pubM = (await api("/api/committee")).json.find((m) => m.id === head.json.id);
   ok(pubM && pubM.photoX === 100, "public list carries the framing", pubM);
   for (const id of [head.json.id, pres.json.id]) await api("/api/admin/committee/" + id, { method: "DELETE" });
