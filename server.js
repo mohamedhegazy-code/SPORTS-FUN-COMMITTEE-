@@ -5704,6 +5704,8 @@ function committeePhotoFrame(body, prev) {
     photoX: num(body.photoX, 0, 100, p.photoX === undefined ? 50 : p.photoX),
     photoY: num(body.photoY, 0, 100, p.photoY === undefined ? 50 : p.photoY),
     photoZoom: num(body.photoZoom, 100, 300, p.photoZoom === undefined ? 100 : p.photoZoom),
+    // true = show the whole picture inside the circle (no cropping)
+    photoFit: body.photoFit === undefined || body.photoFit === "" ? !!p.photoFit : body.photoFit === true || body.photoFit === "true" || body.photoFit === "1",
   };
 }
 app.post("/api/admin/committee", requireStaffRole("admin"), uploadEventPhoto.single("photo"), (req, res) => {
