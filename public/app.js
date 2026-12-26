@@ -7760,14 +7760,14 @@ document.getElementById("spotlight-submit").addEventListener("click", async () =
 
 // --------------------------------------------------------------- committee --
 // Fixed tier slugs the backend validates against (see COMMITTEE_TIERS in
-// server.js). Unlike most static UI text, the three tiers' DISPLAY titles
+// server.js). Unlike most static UI text, the tiers' DISPLAY titles
 // are admin-editable data (SETTINGS.committeeTierLabels, set via the
 // "Section titles" form below and PUT /api/admin/committee/tier-labels) -
 // not i18n keys - since this is the club's own organizational naming, which
 // the admin should be able to fix directly rather than asking for a code
 // change. The i18n committeeTier* keys are only a last-resort fallback for
 // the brief window before SETTINGS has loaded.
-const COMMITTEE_TIERS = ["top", "higher", "committee"];
+const COMMITTEE_TIERS = ["supreme", "top", "higher", "committee"];
 function committeeTierLabel(tier) {
   const labels = SETTINGS && SETTINGS.committeeTierLabels && SETTINGS.committeeTierLabels[tier];
   if (labels) {
