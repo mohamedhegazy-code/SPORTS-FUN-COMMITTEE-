@@ -805,6 +805,7 @@ function readDb() {
   // Committee admin card - see PUT /api/admin/committee/tier-labels.
   db.committeeTierLabels = db.committeeTierLabels || {};
   const COMMITTEE_TIER_LABEL_DEFAULTS = {
+    supreme: { nameEn: "Supreme Committee for Committees", nameAr: "اللجنة العليا للجان" },
     top: { nameEn: "Top Committee", nameAr: "اللجنة العليا" },
     higher: { nameEn: "Higher Committee", nameAr: "اللجنة الأعلى" },
     committee: { nameEn: "Committee", nameAr: "اللجنة" },
@@ -815,6 +816,15 @@ function readDb() {
       nameEn: typeof existingLabel.nameEn === "string" && existingLabel.nameEn ? existingLabel.nameEn : COMMITTEE_TIER_LABEL_DEFAULTS[tier].nameEn,
       nameAr: typeof existingLabel.nameAr === "string" && existingLabel.nameAr ? existingLabel.nameAr : COMMITTEE_TIER_LABEL_DEFAULTS[tier].nameAr,
     };
+  }
+  // One-time: Eng. Waleed Mabrouk (Head of the Supreme Committee for Committees) moves up into the new "supreme" section,
+  // above the committee president. Runs once; after that the admin controls the tier from the Committee admin card.
+  if (!db.committeeSupremeMigrated) {
+    for (const m of db.committee) {
+      if (m.tier === "supreme") continue;
+      if (/waleed\s+mabrouk/i.test(m.nameEn || "") || /وليد\s+مبروك/.test(m.nameAr || "")) { m.tier = "supreme"; m.order = -1; }
+    }
+    db.committeeSupremeMigrated = true;
   }
   // Tournaments: at most one per event, generates a group stage and/or
   // knockout bracket from that event's confirmed registrations (or from
@@ -5655,7 +5665,7 @@ app.delete("/api/spotlights/:id", requireStaffRole("admin"), (req, res) => {
 // as tournament status/format labels) - this backend only ever stores and
 // validates the fixed tier slug, never any tier text.
 // ---------------------------------------------------------------------
-const COMMITTEE_TIERS = ["top", "higher", "committee"];
+const COMMITTEE_TIERS = ["supreme", "top", "higher", "committee"];
 
 app.get("/api/committee", (req, res) => {
   const db = readDb();
@@ -5675,6 +5685,7 @@ app.put("/api/admin/committee/tier-labels", requireStaffRole("admin"), (req, res
   if (!labels || typeof labels !== "object") return res.status(400).json({ error: "labels is required" });
   for (const tier of COMMITTEE_TIERS) {
     const entry = labels[tier];
+    if (entry === undefined) continue; // an older page that does not know this section yet: keep its current title
     const nameEn = (entry && entry.nameEn ? String(entry.nameEn) : "").trim();
     const nameAr = (entry && entry.nameAr ? String(entry.nameAr) : "").trim();
     if (!nameEn && !nameAr) return res.status(400).json({ error: `A title (English or Arabic) is required for every tier` });
