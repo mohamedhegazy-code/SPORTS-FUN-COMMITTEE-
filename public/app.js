@@ -7840,7 +7840,7 @@ function committeeMemberCardHtml(m) {
   return `<div class="committee-card">
     <div class="committee-card-header"><img class="committee-crest" src="/ahly-crest.png" alt="" /></div>
     <div class="committee-photo-wrap">
-      ${m.photo ? `<div class="committee-photo" style="--px:${Number(m.photoX ?? 50)}%;--py:${Number(m.photoY ?? 50)}%;--pz:${Number(m.photoZoom ?? 100) / 100};--pf:${m.photoFit ? "contain" : "cover"};"><img src="${escapeAttr(m.photo)}" alt="" /></div>` : `<div class="committee-photo committee-photo-placeholder"></div>`}
+      ${m.photo ? `<div class="committee-photo" style="--px:${Number(m.photoX ?? 50)}%;--py:${Number(m.photoY ?? 25)}%;--pz:${Number(m.photoZoom ?? 100) / 100};--pf:${m.photoFit ? "contain" : "cover"};"><img src="${escapeAttr(m.photo)}" alt="" /></div>` : `<div class="committee-photo committee-photo-placeholder"></div>`}
     </div>
     <div class="committee-name">${escapeAttr(name)}</div>
     ${title ? `<div class="committee-title">${escapeAttr(title)}</div>` : ""}
@@ -7944,7 +7944,7 @@ function renderCommitteeAdminList() {
       if (m.photo) {
         preview.src = m.photo;
         previewWrap.classList.remove("hidden");
-        setCommitteeFrame(m.photoX ?? 50, m.photoY ?? 50, m.photoZoom ?? 100, m.photoFit);
+        setCommitteeFrame(m.photoX ?? 50, m.photoY ?? 25, m.photoZoom ?? 100, m.photoFit);
       } else {
         previewWrap.classList.add("hidden");
       }
@@ -7977,13 +7977,13 @@ function applyCommitteeFrame() {
 }
 ["x", "y", "z"].forEach((k) => document.getElementById("committee-photo-" + k).addEventListener("input", applyCommitteeFrame));
 document.getElementById("committee-photo-fit").addEventListener("change", applyCommitteeFrame);
-document.getElementById("committee-photo-center").addEventListener("click", () => setCommitteeFrame(50, 50, 100));
+document.getElementById("committee-photo-center").addEventListener("click", () => setCommitteeFrame(50, 25, 100));
 document.getElementById("committee-photo").addEventListener("change", (ev) => {
   const f = ev.target.files[0];
   if (!f) return;
   document.getElementById("committee-photo-preview").src = URL.createObjectURL(f);
   document.getElementById("committee-photo-preview-wrap").classList.remove("hidden");
-  setCommitteeFrame(50, 50, 100);
+  setCommitteeFrame(50, 25, 100);
 });
 function resetCommitteeForm() {
   document.getElementById("committee-edit-id").value = "";
@@ -7994,7 +7994,7 @@ function resetCommitteeForm() {
   document.getElementById("committee-tier").innerHTML = committeeTierSelectHtml(COMMITTEE_TIERS[0]);
   document.getElementById("committee-photo").value = "";
   document.getElementById("committee-photo-preview-wrap").classList.add("hidden");
-  setCommitteeFrame(50, 50, 100);
+  setCommitteeFrame(50, 25, 100);
   document.getElementById("committee-submit").textContent = t("btnAddCommitteeMember");
   document.getElementById("committee-cancel-edit").classList.add("hidden");
 }
