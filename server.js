@@ -5695,6 +5695,17 @@ app.put("/api/admin/committee/tier-labels", requireStaffRole("admin"), (req, res
   res.json({ committeeTierLabels: db.committeeTierLabels });
 });
 
+// Photo framing inside the round committee photo: horizontal/vertical focus
+// (0-100, 50 = centre) and zoom (100-300 %). Out-of-range input is clamped.
+function committeePhotoFrame(body, prev) {
+  const num = (v, lo, hi, d) => { if (v === undefined || v === null || v === "") return d; const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d; };
+  const p = prev || {};
+  return {
+    photoX: num(body.photoX, 0, 100, p.photoX === undefined ? 50 : p.photoX),
+    photoY: num(body.photoY, 0, 100, p.photoY === undefined ? 50 : p.photoY),
+    photoZoom: num(body.photoZoom, 100, 300, p.photoZoom === undefined ? 100 : p.photoZoom),
+  };
+}
 app.post("/api/admin/committee", requireStaffRole("admin"), uploadEventPhoto.single("photo"), (req, res) => {
   const db = req.db;
   const nameEn = (req.body.nameEn || "").trim();
@@ -5716,6 +5727,7 @@ app.post("/api/admin/committee", requireStaffRole("admin"), uploadEventPhoto.sin
     tier,
     order: maxOrder + 1,
     photo: req.file ? `/uploads/events/${req.file.filename}` : "",
+    ...committeePhotoFrame(req.body),
     createdAt: new Date().toISOString(),
   };
   db.committee.push(member);
@@ -5747,6 +5759,7 @@ app.put("/api/admin/committee/:id", requireStaffRole("admin"), uploadEventPhoto.
   member.titleAr = (req.body.titleAr || "").trim();
   member.tier = tier;
   member.order = order;
+  Object.assign(member, committeePhotoFrame(req.body, member));
   if (req.file) {
     member.photo = `/uploads/events/${req.file.filename}`;
     if (oldPhotoPath) fs.unlink(oldPhotoPath, () => {});
@@ -5841,7 +5854,8 @@ function videoCanWatch(v, level) { return level >= (VIDEO_NEED[v.visibility] ?? 
 function videoPublicShape(v) {
   return {
     id: v.id, titleEn: v.titleEn, titleAr: v.titleAr, descEn: v.descEn, descAr: v.descAr, category: v.category, visibility: v.visibility,
-    order: v.order, sizeBytes: v.sizeBytes || 0, createdAt: v.createdAt,
+    order: v.order, sizeBytes: v.sizeBytes || 0, createdAt: v.createdAt, updatedAt: v.updatedAt || "",
+    videoDate: v.videoDate || (v.createdAt ? String(v.createdAt).slice(0, 10) : ""),
     url: videoIsUploaded(v) ? `/api/videos/${v.id}/file` : v.file,
     poster: v.poster || "",
   };
@@ -5887,7 +5901,15 @@ function readVideoFields(body, existing) {
   if (!VIDEO_CATEGORIES.includes(category)) return { error: "A valid category is required" };
   const visibility = body.visibility || (existing && existing.visibility) || "public";
   if (!VIDEO_VISIBILITIES.includes(visibility)) return { error: "A valid visibility is required" };
-  return { titleEn, titleAr, descEn: (body.descEn || "").trim().slice(0, 600), descAr: (body.descAr || "").trim().slice(0, 600), category, visibility };
+  // Date the video is about / was made (YYYY-MM-DD, shown to staff). Empty keeps
+  // the old value, or falls back to the day it was added.
+  let videoDate = existing && existing.videoDate ? existing.videoDate : "";
+  if (body.videoDate !== undefined && body.videoDate !== "") {
+    const d = String(body.videoDate).trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d + "T00:00:00Z")) || new Date(d + "T00:00:00Z").toISOString().slice(0, 10) !== d) return { error: "The video date must be a real date (YYYY-MM-DD)" };
+    videoDate = d;
+  }
+  return { titleEn, titleAr, descEn: (body.descEn || "").trim().slice(0, 600), descAr: (body.descAr || "").trim().slice(0, 600), category, visibility, videoDate };
 }
 
 app.post("/api/admin/videos", requireStaffRole("admin"), uploadVideoMedia.fields([{ name: "video", maxCount: 1 }, { name: "poster", maxCount: 1 }]), (req, res) => {
@@ -5919,6 +5941,7 @@ app.put("/api/admin/videos/:id", requireStaffRole("admin"), uploadVideoMedia.fie
   const vf = req.files && req.files.video && req.files.video[0];
   const pf = req.files && req.files.poster && req.files.poster[0];
   Object.assign(v, fields);
+  v.updatedAt = new Date().toISOString();
   if (vf) { removeVideoFiles(v, { poster: false }); v.file = vf.filename; v.sizeBytes = vf.size; }
   if (pf) { removeVideoFiles(v, { file: false }); v.poster = `/uploads/events/${pf.filename}`; }
   else if (req.body.removePoster === "true") { removeVideoFiles(v, { file: false }); v.poster = ""; }
