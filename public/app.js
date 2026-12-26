@@ -7840,7 +7840,7 @@ function committeeMemberCardHtml(m) {
   return `<div class="committee-card">
     <div class="committee-card-header"><img class="committee-crest" src="/ahly-crest.png" alt="" /></div>
     <div class="committee-photo-wrap">
-      ${m.photo ? `<div class="committee-photo" style="--px:${Number(m.photoX ?? 50)}%;--py:${Number(m.photoY ?? 50)}%;--pz:${Number(m.photoZoom ?? 100) / 100};"><img src="${escapeAttr(m.photo)}" alt="" /></div>` : `<div class="committee-photo committee-photo-placeholder"></div>`}
+      ${m.photo ? `<div class="committee-photo" style="--px:${Number(m.photoX ?? 50)}%;--py:${Number(m.photoY ?? 50)}%;--pz:${Number(m.photoZoom ?? 100) / 100};--pf:${m.photoFit ? "contain" : "cover"};"><img src="${escapeAttr(m.photo)}" alt="" /></div>` : `<div class="committee-photo committee-photo-placeholder"></div>`}
     </div>
     <div class="committee-name">${escapeAttr(name)}</div>
     ${title ? `<div class="committee-title">${escapeAttr(title)}</div>` : ""}
@@ -7944,7 +7944,7 @@ function renderCommitteeAdminList() {
       if (m.photo) {
         preview.src = m.photo;
         previewWrap.classList.remove("hidden");
-        setCommitteeFrame(m.photoX ?? 50, m.photoY ?? 50, m.photoZoom ?? 100);
+        setCommitteeFrame(m.photoX ?? 50, m.photoY ?? 50, m.photoZoom ?? 100, m.photoFit);
       } else {
         previewWrap.classList.add("hidden");
       }
@@ -7955,7 +7955,8 @@ function renderCommitteeAdminList() {
   });
 }
 // Round-photo framing sliders (which point of the picture sits in the middle + zoom).
-function setCommitteeFrame(x, y, z) {
+function setCommitteeFrame(x, y, z, fit) {
+  document.getElementById("committee-photo-fit").checked = !!fit;
   document.getElementById("committee-photo-x").value = x;
   document.getElementById("committee-photo-y").value = y;
   document.getElementById("committee-photo-z").value = z;
@@ -7969,11 +7970,13 @@ function applyCommitteeFrame() {
   box.style.setProperty("--px", x + "%");
   box.style.setProperty("--py", y + "%");
   box.style.setProperty("--pz", String(z / 100));
+  box.style.setProperty("--pf", document.getElementById("committee-photo-fit").checked ? "contain" : "cover");
   document.getElementById("committee-photo-x-val").textContent = x;
   document.getElementById("committee-photo-y-val").textContent = y;
   document.getElementById("committee-photo-z-val").textContent = z;
 }
 ["x", "y", "z"].forEach((k) => document.getElementById("committee-photo-" + k).addEventListener("input", applyCommitteeFrame));
+document.getElementById("committee-photo-fit").addEventListener("change", applyCommitteeFrame);
 document.getElementById("committee-photo-center").addEventListener("click", () => setCommitteeFrame(50, 50, 100));
 document.getElementById("committee-photo").addEventListener("change", (ev) => {
   const f = ev.target.files[0];
@@ -8020,6 +8023,7 @@ document.getElementById("committee-submit").addEventListener("click", async () =
   fd.append("photoX", document.getElementById("committee-photo-x").value);
   fd.append("photoY", document.getElementById("committee-photo-y").value);
   fd.append("photoZoom", document.getElementById("committee-photo-z").value);
+  fd.append("photoFit", document.getElementById("committee-photo-fit").checked ? "true" : "false");
   try {
     if (editId) {
       await api("/api/admin/committee/" + editId, { method: "PUT", body: fd });

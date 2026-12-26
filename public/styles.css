@@ -953,8 +953,8 @@ html[dir="rtl"] .chat-bubble.theirs { border-bottom-left-radius: 12px; border-bo
 /* The photo fills the circle; --px/--py pick which point of the picture sits in
    the middle, --pz zooms in on it (set per member from the admin page). */
 .committee-photo img, .committee-frame-img {
-  position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: cover;
-  object-position: var(--px, 50%) var(--py, 50%);
+  position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+  object-fit: var(--pf, cover); object-position: var(--px, 50%) var(--py, 50%);
   transform: scale(var(--pz, 1)); transform-origin: var(--px, 50%) var(--py, 50%);
 }
 .committee-frame-preview {
