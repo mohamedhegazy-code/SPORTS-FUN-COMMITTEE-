@@ -37,7 +37,7 @@ const add = (nameEn, tier, titleEn) => { const f = new FormData(); f.set("nameEn
   const lab = await api("/api/admin/committee/tier-labels", { method: "PUT", body: { labels: { supreme: { nameEn: "Supreme " + stamp, nameAr: "عليا " + stamp }, top: { nameEn: "Top", nameAr: "أعلى" }, higher: { nameEn: "Higher", nameAr: "أعلى 2" }, committee: { nameEn: "C", nameAr: "ل" } } } });
   ok(lab.status === 200 && lab.json.committeeTierLabels.supreme.nameEn === "Supreme " + stamp, "supreme title can be renamed", lab.json);
   // photo framing (centre the face inside the round photo)
-  ok(head.json.photoX === 50 && head.json.photoY === 50 && head.json.photoZoom === 100, "new member's photo is centred by default", head.json);
+  ok(head.json.photoX === 50 && head.json.photoY === 25 && head.json.photoZoom === 100, "new member's photo is framed on the head by default", head.json);
   const f2 = new FormData(); f2.set("nameEn", "Head " + stamp); f2.set("nameAr", "ع"); f2.set("titleEn", "x"); f2.set("titleAr", "ع"); f2.set("tier", "supreme"); f2.set("photoX", "35"); f2.set("photoY", "20"); f2.set("photoZoom", "160");
   const fr = await api("/api/admin/committee/" + head.json.id, { method: "PUT", form: f2 });
   ok(fr.status === 200 && fr.json.photoX === 35 && fr.json.photoY === 20 && fr.json.photoZoom === 160, "photo position and zoom can be saved", fr.json);
