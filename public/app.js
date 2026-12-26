@@ -393,6 +393,7 @@ function switchTab(view) {
   // it here too means opening (or returning to) the tab always reflects
   // whatever event is currently selected, default or not.
   if (view === "committee") loadCommittee();
+  if (view === "videos") loadVideos();
   if ((view === "register" || view === "mypoints" || view === "journey") && typeof nsRefresh === "function") nsRefresh();
   if (view === "journey" && typeof jyLoad === "function") jyLoad();
   if (view === "champions" && typeof chmLoad === "function") chmLoad();
@@ -493,6 +494,7 @@ function setLang(lang) {
   // below - re-render from the already-fetched data rather than re-fetching.
   renderPublicCommittee(COMMITTEE_PUBLIC_DATA);
   renderCommitteeAdminList();
+  if (typeof renderVideosPublic === "function") { renderVideosPublic(); renderVideosAdminList(); fillVideoSelects(); }
   renderReports();
   if (typeof jyRerender === "function") jyRerender();
   if (typeof nsRerender === "function") nsRerender();
@@ -1558,7 +1560,7 @@ function updateUIForSession() {
       if (staffCan("members")) { loadAdminMembers(); loadAdminDirectory(); loadResetRequests(); }
       if (staffCan("points")) loadRedemptionsTable();
       if (staffCan("users")) { loadStaffAccountsTable(); populateStaffCommitteePicker(); }
-      if (staffCan("content")) { loadRulesForEdit(); renderLadderEdit(); loadNewsAdminList(); loadSpotlightAdminList(); loadCommitteeAdminList(); }
+      if (staffCan("content")) { loadRulesForEdit(); renderLadderEdit(); loadNewsAdminList(); loadSpotlightAdminList(); loadCommitteeAdminList(); loadVideosAdminList(); }
       if (staffCan("messages")) { loadChatThreadsList(); loadInquiriesList(); updateAdminChatBadge(); }
       applySettingsToUI();
       if (staffCan("landing")) populateLandingAdminForms();
@@ -5191,6 +5193,8 @@ function activityActionLabel(action) {
     event_created: "alActionEventCreated",
     event_edited: "alActionEventEdited",
     event_deleted: "alActionEventDeleted",
+    video_added: "alActionVideoAdded",
+    video_deleted: "alActionVideoDeleted",
     event_registration_toggled: "alActionEventRegistrationToggled",
     event_registered: "alActionEventRegistered",
     event_waitlisted: "alActionEventWaitlisted",
@@ -13417,3 +13421,192 @@ async function cbTest() {
 document.getElementById("cb-run").addEventListener("click", cbRun);
 document.getElementById("cb-test").addEventListener("click", cbTest);
 document.getElementById("cb-refresh").addEventListener("click", cbList);
+
+
+// ===========================================================================
+// VIDEOS PAGE - how-to videos anyone can watch without an account. The server
+// decides which videos the current visitor may see (public / members / staff).
+// ===========================================================================
+const VIDEO_CATEGORIES = ["start", "security", "activities", "committee", "other"];
+const VIDEO_VISIBILITIES = ["public", "members", "staff", "hidden"];
+let VIDEOS_DATA = [];
+let VIDEOS_ADMIN_DATA = [];
+let VIDEOS_FILTER = "all";
+let VIDEOS_FOCUS_ID = null; // set from ?video=ID so a shared link opens straight on that video
+
+function videoTitle(v) { return (currentLang === "ar" ? v.titleAr || v.titleEn : v.titleEn || v.titleAr) || ""; }
+function videoDesc(v) { return (currentLang === "ar" ? v.descAr || v.descEn : v.descEn || v.descAr) || ""; }
+function videoShareUrl(v) { return location.origin + location.pathname + "?video=" + v.id; }
+
+async function loadVideos() {
+  try {
+    VIDEOS_DATA = await api("/api/videos");
+  } catch (e) {
+    VIDEOS_DATA = [];
+  }
+  renderVideosPublic();
+}
+
+function renderVideosPublic() {
+  const chips = document.getElementById("vid-chips");
+  const grid = document.getElementById("vid-grid");
+  if (!chips || !grid) return;
+  const cats = VIDEO_CATEGORIES.filter((c) => VIDEOS_DATA.some((v) => v.category === c));
+  if (VIDEOS_FILTER !== "all" && !cats.includes(VIDEOS_FILTER)) VIDEOS_FILTER = "all";
+  chips.innerHTML = cats.length > 1
+    ? [["all", t("videosAll")]].concat(cats.map((c) => [c, t("videoCat_" + c)]))
+        .map(([k, label]) => `<button type="button" class="vid-chip${k === VIDEOS_FILTER ? " active" : ""}" data-cat="${k}">${escapeAttr(label)}</button>`).join("")
+    : "";
+  const list = VIDEOS_DATA.filter((v) => VIDEOS_FILTER === "all" || v.category === VIDEOS_FILTER);
+  document.getElementById("vid-empty").classList.toggle("hidden", list.length > 0);
+  grid.innerHTML = list.map((v) => {
+    const desc = videoDesc(v);
+    return `<article class="vid-card" id="vid-card-${v.id}" data-id="${v.id}">
+      <video controls preload="metadata" playsinline ${v.poster ? `poster="${escapeAttr(v.poster)}"` : ""} src="${escapeAttr(v.url)}${v.poster ? "" : "#t=0.1"}"></video>
+      <div class="vid-body">
+        <div class="vid-cat">${escapeAttr(t("videoCat_" + v.category))}</div>
+        <h3>${escapeAttr(videoTitle(v))}</h3>
+        ${desc ? `<p>${escapeAttr(desc)}</p>` : ""}
+        <div class="vid-actions">
+          <button type="button" class="secondary vid-copy" data-id="${v.id}">${escapeAttr(t("videoShare"))}</button>
+          <a class="vid-wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(t("videoShareText") + " " + videoShareUrl(v))}">${escapeAttr(t("videoWhatsapp"))}</a>
+        </div>
+      </div>
+    </article>`;
+  }).join("");
+  if (VIDEOS_FOCUS_ID != null) {
+    const card = document.getElementById("vid-card-" + VIDEOS_FOCUS_ID);
+    VIDEOS_FOCUS_ID = null;
+    if (card) {
+      card.classList.add("vid-flash");
+      card.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }
+}
+document.addEventListener("click", async (ev) => {
+  const chip = ev.target.closest && ev.target.closest(".vid-chip");
+  if (chip) { VIDEOS_FILTER = chip.dataset.cat; renderVideosPublic(); return; }
+  const copy = ev.target.closest && ev.target.closest(".vid-copy");
+  if (copy) {
+    const v = VIDEOS_DATA.find((x) => x.id === Number(copy.dataset.id));
+    if (!v) return;
+    const url = videoShareUrl(v);
+    try {
+      if (navigator.share && /Mobi|Android|iPhone/i.test(navigator.userAgent)) { await navigator.share({ title: videoTitle(v), url }); return; }
+    } catch (_) { /* cancelled - fall through to copy */ }
+    try { await navigator.clipboard.writeText(url); } catch (_) {
+      const ta = document.createElement("textarea"); ta.value = url; document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); } catch (__) {} ta.remove();
+    }
+    const old = copy.textContent; copy.textContent = t("videoLinkCopied");
+    setTimeout(() => { copy.textContent = old; }, 1800);
+  }
+});
+
+// A shared link (?video=12) opens the Videos tab on that card - no login needed.
+(function openSharedVideoLink() {
+  const id = Number(new URLSearchParams(location.search).get("video"));
+  if (!id) return;
+  VIDEOS_FOCUS_ID = id;
+  setTimeout(() => switchTab("videos"), 0);
+})();
+
+// ---- admin ----
+function fillVideoSelects() {
+  const cat = document.getElementById("vid-category");
+  const vis = document.getElementById("vid-visibility");
+  if (!cat || !vis) return;
+  const cv = cat.value, vv = vis.value;
+  cat.innerHTML = VIDEO_CATEGORIES.map((c) => `<option value="${c}">${escapeAttr(t("videoCat_" + c))}</option>`).join("");
+  vis.innerHTML = VIDEO_VISIBILITIES.map((c) => `<option value="${c}">${escapeAttr(t("videoVis_" + c))}</option>`).join("");
+  cat.value = cv || "start";
+  vis.value = vv || "public";
+}
+async function loadVideosAdminList() {
+  fillVideoSelects();
+  try { VIDEOS_ADMIN_DATA = await api("/api/admin/videos"); } catch (e) { VIDEOS_ADMIN_DATA = []; }
+  renderVideosAdminList();
+}
+function renderVideosAdminList() {
+  const wrap = document.getElementById("vid-admin-list");
+  if (!wrap) return;
+  wrap.innerHTML = VIDEOS_ADMIN_DATA.map((v, i) => `<div class="content-admin-item" data-id="${v.id}">
+    <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+      ${v.poster ? `<img src="${escapeAttr(v.poster)}" alt="" style="width:56px;height:36px;border-radius:6px;object-fit:cover;" />` : ""}
+      <div style="min-width:0;">
+        <div class="title">${escapeAttr(v.titleEn || v.titleAr)}</div>
+        <div class="sub">${escapeAttr(t("videoCat_" + v.category))} · ${escapeAttr(t("videoVis_" + v.visibility))}${v.url.startsWith("/videos/") ? " · " + escapeAttr(t("videoBuiltIn")) : ""}</div>
+      </div>
+    </div>
+    <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
+      <button class="secondary vid-move" data-id="${v.id}" data-dir="up" ${i === 0 ? "disabled" : ""} style="margin-top:0;padding:4px 8px;font-size:0.75rem;">&uarr;</button>
+      <button class="secondary vid-move" data-id="${v.id}" data-dir="down" ${i === VIDEOS_ADMIN_DATA.length - 1 ? "disabled" : ""} style="margin-top:0;padding:4px 8px;font-size:0.75rem;">&darr;</button>
+      <button class="secondary vid-edit" data-id="${v.id}" style="margin-top:0;">${escapeAttr(t("btnEdit"))}</button>
+      <button class="secondary vid-delete" data-id="${v.id}" style="margin-top:0;">${escapeAttr(t("btnRemove"))}</button>
+    </div>
+  </div>`).join("");
+  wrap.querySelectorAll(".vid-move").forEach((b) => b.addEventListener("click", async () => {
+    try { await api("/api/admin/videos/" + b.dataset.id + "/move", { method: "PUT", body: JSON.stringify({ direction: b.dataset.dir }) }); await loadVideosAdminList(); } catch (e) { /* list stays */ }
+  }));
+  wrap.querySelectorAll(".vid-delete").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm(t("confirmDeleteVideo"))) return;
+    try { await api("/api/admin/videos/" + b.dataset.id, { method: "DELETE" }); await loadVideosAdminList(); } catch (e) { /* ignore */ }
+  }));
+  wrap.querySelectorAll(".vid-edit").forEach((b) => b.addEventListener("click", () => {
+    const v = VIDEOS_ADMIN_DATA.find((x) => x.id === Number(b.dataset.id));
+    if (!v) return;
+    document.getElementById("vid-edit-id").value = v.id;
+    document.getElementById("vid-title-en").value = v.titleEn || "";
+    document.getElementById("vid-title-ar").value = v.titleAr || "";
+    document.getElementById("vid-desc-en").value = v.descEn || "";
+    document.getElementById("vid-desc-ar").value = v.descAr || "";
+    document.getElementById("vid-category").value = v.category;
+    document.getElementById("vid-visibility").value = v.visibility;
+    document.getElementById("vid-file").value = "";
+    document.getElementById("vid-poster").value = "";
+    document.getElementById("vid-file-label").textContent = t("fieldVideoFileKeep");
+    document.getElementById("vid-submit").textContent = t("btnSaveVideo");
+    document.getElementById("vid-cancel-edit").classList.remove("hidden");
+    document.getElementById("vid-title-en").scrollIntoView({ behavior: "smooth", block: "center" });
+  }));
+}
+function resetVideoForm() {
+  ["vid-edit-id", "vid-title-en", "vid-title-ar", "vid-desc-en", "vid-desc-ar", "vid-file", "vid-poster"].forEach((id) => { document.getElementById(id).value = ""; });
+  document.getElementById("vid-category").value = "start";
+  document.getElementById("vid-visibility").value = "public";
+  document.getElementById("vid-file-label").textContent = t("fieldVideoFile");
+  document.getElementById("vid-submit").textContent = t("btnAddVideo");
+  document.getElementById("vid-cancel-edit").classList.add("hidden");
+}
+document.getElementById("vid-cancel-edit").addEventListener("click", resetVideoForm);
+document.getElementById("vid-submit").addEventListener("click", async () => {
+  const editId = document.getElementById("vid-edit-id").value;
+  const msg = document.getElementById("vid-msg");
+  const titleEn = document.getElementById("vid-title-en").value.trim();
+  const titleAr = document.getElementById("vid-title-ar").value.trim();
+  const file = document.getElementById("vid-file").files[0];
+  const poster = document.getElementById("vid-poster").files[0];
+  if (!titleEn && !titleAr) { highlightMissingFields(["vid-title-en"]); showMsg(msg, t("errFillFields"), false); return; }
+  if (!editId && !file) { showMsg(msg, t("videoFileRequired"), false); return; }
+  const fd = new FormData();
+  fd.append("titleEn", titleEn); fd.append("titleAr", titleAr);
+  fd.append("descEn", document.getElementById("vid-desc-en").value.trim());
+  fd.append("descAr", document.getElementById("vid-desc-ar").value.trim());
+  fd.append("category", document.getElementById("vid-category").value);
+  fd.append("visibility", document.getElementById("vid-visibility").value);
+  if (file) fd.append("video", file);
+  if (poster) fd.append("poster", poster);
+  const btn = document.getElementById("vid-submit");
+  btn.disabled = true;
+  showMsg(msg, t("videoUploading"), true);
+  try {
+    await api(editId ? "/api/admin/videos/" + editId : "/api/admin/videos", { method: editId ? "PUT" : "POST", body: fd });
+    showMsg(msg, t(editId ? "videoSaved" : "videoAdded"), true);
+    resetVideoForm();
+    await loadVideosAdminList();
+  } catch (e) {
+    showMsg(msg, e.message, false);
+  } finally {
+    btn.disabled = false;
+  }
+});

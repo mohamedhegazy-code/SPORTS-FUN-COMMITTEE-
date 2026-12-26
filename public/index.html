@@ -53,6 +53,7 @@
   <button class="tab-btn" data-view="annual" data-i18n="tabAnnual">Annual Activities</button>
   <button class="tab-btn" data-view="tournaments" data-i18n="tabTournaments">Tournaments</button>
   <button class="tab-btn" data-view="champions" data-i18n="tabChampions">Champions</button>
+  <button class="tab-btn" data-view="videos" data-i18n="tabVideos">Video Guides</button>
   <button class="tab-btn" data-view="committee" data-i18n="tabCommittee">Committee</button>
   <button class="tab-btn" data-view="scan" data-i18n="tabScan">Gate Scanner</button>
   <span class="tab-wrap"><button class="tab-btn" data-view="admin" data-i18n="tabAdmin">Admin</button><span id="admin-chat-badge" class="tab-badge hidden">0</span></span>
@@ -681,6 +682,21 @@
       <button class="secondary small" id="tourn-public-back" data-i18n="btnBackToTournaments">&larr; Back to tournaments</button>
       <div id="tourn-public-detail-body" style="margin-top:14px;"></div>
     </div>
+  </section>
+
+  <!-- ============================= VIDEOS (public, no login) ============================= -->
+  <section id="view-videos" class="view">
+    <div class="page-hero">
+      <div class="page-hero-icon"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 7.5v5l4-2.5-4-2.5z" fill="currentColor"/></svg></div>
+      <div class="page-hero-text">
+        <h2 data-i18n="videosTitle">Video Guides</h2>
+        <p data-i18n="videosIntro">Short how-to videos for members, old and new. Watch them any time, no account needed.</p>
+      </div>
+    </div>
+    <div id="vid-chips" class="vid-chips"></div>
+    <div class="card hidden" id="vid-empty"><p style="color:var(--muted);" data-i18n="videosEmpty">No videos here yet.</p></div>
+    <div id="vid-grid" class="vid-grid"></div>
+    <p class="hint-note hidden" id="vid-login-hint" data-i18n="videosLoginHint">Log in to see the videos made for members.</p>
   </section>
 
   <!-- ============================= COMMITTEE (public roster) ============================= -->
@@ -1772,6 +1788,34 @@
           </div>
           <div class="msg" id="committee-msg"></div>
           <div id="committee-admin-list" style="margin-top:16px;"></div>
+        </div>
+
+        <div class="card">
+          <h2 data-i18n="adminVideos">Video Guides</h2>
+          <p class="hint-note" data-i18n="videosAdminHint">Manage the public Videos page.</p>
+          <input type="hidden" id="vid-edit-id" value="" />
+          <div class="grid-2">
+            <div><label class="required-label" data-i18n="fieldVideoTitleEn">Title (EN)</label><input id="vid-title-en" /></div>
+            <div><label data-i18n="fieldVideoTitleAr">Title (AR)</label><input id="vid-title-ar" dir="rtl" /></div>
+          </div>
+          <div class="grid-2">
+            <div><label data-i18n="fieldVideoDescEn">Short description (EN)</label><textarea id="vid-desc-en" rows="2"></textarea></div>
+            <div><label data-i18n="fieldVideoDescAr">Short description (AR)</label><textarea id="vid-desc-ar" dir="rtl" rows="2"></textarea></div>
+          </div>
+          <div class="grid-2">
+            <div><label data-i18n="fieldVideoCategory">Section</label><select id="vid-category"></select></div>
+            <div><label data-i18n="fieldVideoVisibility">Who can watch</label><select id="vid-visibility"></select></div>
+          </div>
+          <label id="vid-file-label" data-i18n="fieldVideoFile">Video file</label>
+          <input id="vid-file" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" />
+          <label data-i18n="fieldVideoPoster">Cover image (optional)</label>
+          <input id="vid-poster" type="file" accept="image/*" />
+          <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="primary" id="vid-submit" data-i18n="btnAddVideo">Add video</button>
+            <button class="secondary hidden" id="vid-cancel-edit" data-i18n="btnCancelEdit">Cancel edit</button>
+          </div>
+          <div class="msg" id="vid-msg"></div>
+          <div id="vid-admin-list" style="margin-top:16px;"></div>
         </div>
       </div>
 
