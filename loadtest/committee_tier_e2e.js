@@ -36,6 +36,19 @@ const add = (nameEn, tier, titleEn) => { const f = new FormData(); f.set("nameEn
   // the title is editable
   const lab = await api("/api/admin/committee/tier-labels", { method: "PUT", body: { labels: { supreme: { nameEn: "Supreme " + stamp, nameAr: "عليا " + stamp }, top: { nameEn: "Top", nameAr: "أعلى" }, higher: { nameEn: "Higher", nameAr: "أعلى 2" }, committee: { nameEn: "C", nameAr: "ل" } } } });
   ok(lab.status === 200 && lab.json.committeeTierLabels.supreme.nameEn === "Supreme " + stamp, "supreme title can be renamed", lab.json);
+  // photo framing (centre the face inside the round photo)
+  ok(head.json.photoX === 50 && head.json.photoY === 50 && head.json.photoZoom === 100, "new member's photo is centred by default", head.json);
+  const f2 = new FormData(); f2.set("nameEn", "Head " + stamp); f2.set("nameAr", "ع"); f2.set("titleEn", "x"); f2.set("titleAr", "ع"); f2.set("tier", "supreme"); f2.set("photoX", "35"); f2.set("photoY", "20"); f2.set("photoZoom", "160");
+  const fr = await api("/api/admin/committee/" + head.json.id, { method: "PUT", form: f2 });
+  ok(fr.status === 200 && fr.json.photoX === 35 && fr.json.photoY === 20 && fr.json.photoZoom === 160, "photo position and zoom can be saved", fr.json);
+  const f3 = new FormData(); f3.set("nameEn", "Head " + stamp); f3.set("nameAr", "ع"); f3.set("titleEn", "x"); f3.set("titleAr", "ع"); f3.set("tier", "supreme");
+  const keep = await api("/api/admin/committee/" + head.json.id, { method: "PUT", form: f3 });
+  ok(keep.json.photoX === 35 && keep.json.photoZoom === 160, "editing other fields keeps the saved photo framing", keep.json);
+  const f4 = new FormData(); f4.set("nameEn", "Head " + stamp); f4.set("nameAr", "ع"); f4.set("titleEn", "x"); f4.set("titleAr", "ع"); f4.set("tier", "supreme"); f4.set("photoX", "999"); f4.set("photoZoom", "5"); f4.set("photoY", "abc");
+  const cl = await api("/api/admin/committee/" + head.json.id, { method: "PUT", form: f4 });
+  ok(cl.json.photoX === 100 && cl.json.photoZoom === 100 && cl.json.photoY === 20, "out-of-range framing is clamped, junk ignored", cl.json);
+  const pubM = (await api("/api/committee")).json.find((m) => m.id === head.json.id);
+  ok(pubM && pubM.photoX === 100, "public list carries the framing", pubM);
   for (const id of [head.json.id, pres.json.id]) await api("/api/admin/committee/" + id, { method: "DELETE" });
   console.log(`\ncommittee_tier_e2e: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

@@ -172,6 +172,20 @@ const videoForm = (fields, { file = SAMPLE, name = "clip.mp4", type = "video/mp4
   r = await api("/api/admin/activity-log", { jar: A });
   if (r.status === 200 && r.json) ok(JSON.stringify(r.json).includes("video_added"), "video_added appears in the activity log");
 
+  // video date (new / old) shown to admin
+  let dr = (await api("/api/admin/videos", { jar: A })).json;
+  ok(dr.every((v) => /^\d{4}-\d{2}-\d{2}$/.test(v.videoDate) && v.createdAt), "every video carries a video date and an added date");
+  r = await api("/api/admin/videos", { method: "POST", jar: A, form: videoForm({ titleEn: "Old one", category: "start", visibility: "public", videoDate: "2025-03-09" }) });
+  ok(r.status === 201 && r.json.videoDate === "2025-03-09", "a video date in the past can be set on upload", r.json);
+  const vOld = r.json;
+  r = await api(`/api/admin/videos/${vOld.id}`, { method: "PUT", jar: A, form: videoForm({ titleEn: "Old one", category: "start", visibility: "public", videoDate: "2026-12-31" }, { file: null }) });
+  ok(r.status === 200 && r.json.videoDate === "2026-12-31" && r.json.updatedAt, "video date can be edited, updatedAt is stamped", r.json);
+  r = await api(`/api/admin/videos/${vOld.id}`, { method: "PUT", jar: A, form: videoForm({ titleEn: "Old one", category: "start", visibility: "public" }, { file: null }) });
+  ok(r.status === 200 && r.json.videoDate === "2026-12-31", "an edit without a date keeps the saved one", r.json);
+  r = await api(`/api/admin/videos/${vOld.id}`, { method: "PUT", jar: A, form: videoForm({ titleEn: "Old one", category: "start", visibility: "public", videoDate: "2026-02-31" }, { file: null }) });
+  ok(r.status === 400, "an impossible date is rejected", r.status);
+  await api(`/api/admin/videos/${vOld.id}`, { method: "DELETE", jar: A });
+
   // clean up the rest
   for (const v of [vMem, vStaff, vHid]) await api(`/api/admin/videos/${v.id}`, { method: "DELETE", jar: A });
   ok(serverErrors.length === 0, "no 5xx responses", serverErrors);
