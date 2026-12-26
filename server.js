@@ -5696,13 +5696,13 @@ app.put("/api/admin/committee/tier-labels", requireStaffRole("admin"), (req, res
 });
 
 // Photo framing inside the round committee photo: horizontal/vertical focus
-// (0-100, 50 = centre) and zoom (100-300 %). Out-of-range input is clamped.
+// (0-100; the default of 25 vertically keeps heads in portrait photos in view) and zoom (100-300 %). Out-of-range input is clamped.
 function committeePhotoFrame(body, prev) {
   const num = (v, lo, hi, d) => { if (v === undefined || v === null || v === "") return d; const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d; };
   const p = prev || {};
   return {
     photoX: num(body.photoX, 0, 100, p.photoX === undefined ? 50 : p.photoX),
-    photoY: num(body.photoY, 0, 100, p.photoY === undefined ? 50 : p.photoY),
+    photoY: num(body.photoY, 0, 100, p.photoY === undefined ? 25 : p.photoY),
     photoZoom: num(body.photoZoom, 100, 300, p.photoZoom === undefined ? 100 : p.photoZoom),
     // true = show the whole picture inside the circle (no cropping)
     photoFit: body.photoFit === undefined || body.photoFit === "" ? !!p.photoFit : body.photoFit === true || body.photoFit === "true" || body.photoFit === "1",
