@@ -1780,8 +1780,19 @@
           <label class="required-label" data-i18n="fieldCommitteeTier">Tier</label>
           <select id="committee-tier"></select>
           <label data-i18n="fieldCommitteePhoto">Photo (optional)</label>
-          <div id="committee-photo-preview-wrap" class="hidden" style="margin-bottom:8px;"><img id="committee-photo-preview" alt="" style="max-height:100px;border-radius:8px;display:block;" /></div>
           <input id="committee-photo" type="file" accept="image/*" />
+          <div id="committee-photo-preview-wrap" class="committee-frame-wrap hidden" style="margin-top:10px;">
+            <div class="committee-frame-preview" id="committee-frame-preview"><img class="committee-frame-img" id="committee-photo-preview" alt="" /></div>
+            <div class="committee-frame-sliders">
+              <label><span data-i18n="fieldPhotoX">Move left / right</span><span id="committee-photo-x-val">50</span></label>
+              <input id="committee-photo-x" type="range" min="0" max="100" value="50" />
+              <label><span data-i18n="fieldPhotoY">Move up / down</span><span id="committee-photo-y-val">50</span></label>
+              <input id="committee-photo-y" type="range" min="0" max="100" value="50" />
+              <label><span data-i18n="fieldPhotoZoom">Zoom</span><span id="committee-photo-z-val">100</span></label>
+              <input id="committee-photo-z" type="range" min="100" max="300" value="100" />
+              <button type="button" class="secondary" id="committee-photo-center" data-i18n="btnPhotoCenter">Reset to centre</button>
+            </div>
+          </div>
           <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
             <button class="primary" id="committee-submit" data-i18n="btnAddCommitteeMember">Add member</button>
             <button class="secondary hidden" id="committee-cancel-edit" data-i18n="btnCancelEdit">Cancel edit</button>
@@ -1805,6 +1816,10 @@
           <div class="grid-2">
             <div><label data-i18n="fieldVideoCategory">Section</label><select id="vid-category"></select></div>
             <div><label data-i18n="fieldVideoVisibility">Who can watch</label><select id="vid-visibility"></select></div>
+          </div>
+          <div class="grid-2">
+            <div><label data-i18n="fieldVideoDate">Video date</label><input id="vid-date" type="date" /></div>
+            <div></div>
           </div>
           <label id="vid-file-label" data-i18n="fieldVideoFile">Video file</label>
           <input id="vid-file" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" />

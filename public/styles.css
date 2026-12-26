@@ -947,9 +947,23 @@ html[dir="rtl"] .chat-bubble.theirs { border-bottom-left-radius: 12px; border-bo
 }
 .committee-photo-wrap { text-align: center; margin-top: -46px; position: relative; z-index: 2; }
 .committee-photo, .committee-photo-placeholder {
-  width: 84px; height: 84px; border-radius: 50%; margin: 0 auto; object-fit: cover; object-position: center;
+  width: 84px; height: 84px; border-radius: 50%; margin: 0 auto; overflow: hidden; position: relative;
   border: 4px solid #fff; box-shadow: 0 0 0 3px #dbb100; background: #ece7dd;
 }
+/* The photo fills the circle; --px/--py pick which point of the picture sits in
+   the middle, --pz zooms in on it (set per member from the admin page). */
+.committee-photo img, .committee-frame-img {
+  position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: cover;
+  object-position: var(--px, 50%) var(--py, 50%);
+  transform: scale(var(--pz, 1)); transform-origin: var(--px, 50%) var(--py, 50%);
+}
+.committee-frame-preview {
+  width: 120px; height: 120px; border-radius: 50%; overflow: hidden; position: relative; background: #ece7dd;
+  border: 4px solid #fff; box-shadow: 0 0 0 3px #dbb100; flex-shrink: 0;
+}
+.committee-frame-wrap { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.committee-frame-sliders { flex: 1; min-width: 200px; display: grid; gap: 6px; }
+.committee-frame-sliders label { display: flex; justify-content: space-between; gap: 10px; font-size: 0.85rem; margin: 0; }
 .committee-photo-placeholder {
   background: linear-gradient(135deg, #cd2929, #a11f1f);
 }

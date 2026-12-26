@@ -7840,7 +7840,7 @@ function committeeMemberCardHtml(m) {
   return `<div class="committee-card">
     <div class="committee-card-header"><img class="committee-crest" src="/ahly-crest.png" alt="" /></div>
     <div class="committee-photo-wrap">
-      ${m.photo ? `<img class="committee-photo" src="${escapeAttr(m.photo)}" alt="" />` : `<div class="committee-photo committee-photo-placeholder"></div>`}
+      ${m.photo ? `<div class="committee-photo" style="--px:${Number(m.photoX ?? 50)}%;--py:${Number(m.photoY ?? 50)}%;--pz:${Number(m.photoZoom ?? 100) / 100};"><img src="${escapeAttr(m.photo)}" alt="" /></div>` : `<div class="committee-photo committee-photo-placeholder"></div>`}
     </div>
     <div class="committee-name">${escapeAttr(name)}</div>
     ${title ? `<div class="committee-title">${escapeAttr(title)}</div>` : ""}
@@ -7944,6 +7944,7 @@ function renderCommitteeAdminList() {
       if (m.photo) {
         preview.src = m.photo;
         previewWrap.classList.remove("hidden");
+        setCommitteeFrame(m.photoX ?? 50, m.photoY ?? 50, m.photoZoom ?? 100);
       } else {
         previewWrap.classList.add("hidden");
       }
@@ -7953,6 +7954,34 @@ function renderCommitteeAdminList() {
     });
   });
 }
+// Round-photo framing sliders (which point of the picture sits in the middle + zoom).
+function setCommitteeFrame(x, y, z) {
+  document.getElementById("committee-photo-x").value = x;
+  document.getElementById("committee-photo-y").value = y;
+  document.getElementById("committee-photo-z").value = z;
+  applyCommitteeFrame();
+}
+function applyCommitteeFrame() {
+  const x = document.getElementById("committee-photo-x").value;
+  const y = document.getElementById("committee-photo-y").value;
+  const z = document.getElementById("committee-photo-z").value;
+  const box = document.getElementById("committee-frame-preview");
+  box.style.setProperty("--px", x + "%");
+  box.style.setProperty("--py", y + "%");
+  box.style.setProperty("--pz", String(z / 100));
+  document.getElementById("committee-photo-x-val").textContent = x;
+  document.getElementById("committee-photo-y-val").textContent = y;
+  document.getElementById("committee-photo-z-val").textContent = z;
+}
+["x", "y", "z"].forEach((k) => document.getElementById("committee-photo-" + k).addEventListener("input", applyCommitteeFrame));
+document.getElementById("committee-photo-center").addEventListener("click", () => setCommitteeFrame(50, 50, 100));
+document.getElementById("committee-photo").addEventListener("change", (ev) => {
+  const f = ev.target.files[0];
+  if (!f) return;
+  document.getElementById("committee-photo-preview").src = URL.createObjectURL(f);
+  document.getElementById("committee-photo-preview-wrap").classList.remove("hidden");
+  setCommitteeFrame(50, 50, 100);
+});
 function resetCommitteeForm() {
   document.getElementById("committee-edit-id").value = "";
   document.getElementById("committee-name-en").value = "";
@@ -7962,6 +7991,7 @@ function resetCommitteeForm() {
   document.getElementById("committee-tier").innerHTML = committeeTierSelectHtml(COMMITTEE_TIERS[0]);
   document.getElementById("committee-photo").value = "";
   document.getElementById("committee-photo-preview-wrap").classList.add("hidden");
+  setCommitteeFrame(50, 50, 100);
   document.getElementById("committee-submit").textContent = t("btnAddCommitteeMember");
   document.getElementById("committee-cancel-edit").classList.add("hidden");
 }
@@ -7987,6 +8017,9 @@ document.getElementById("committee-submit").addEventListener("click", async () =
   fd.append("titleAr", titleAr);
   fd.append("tier", tier);
   if (photoInput.files[0]) fd.append("photo", photoInput.files[0]);
+  fd.append("photoX", document.getElementById("committee-photo-x").value);
+  fd.append("photoY", document.getElementById("committee-photo-y").value);
+  fd.append("photoZoom", document.getElementById("committee-photo-z").value);
   try {
     if (editId) {
       await api("/api/admin/committee/" + editId, { method: "PUT", body: fd });
@@ -13529,6 +13562,12 @@ async function loadVideosAdminList() {
   try { VIDEOS_ADMIN_DATA = await api("/api/admin/videos"); } catch (e) { VIDEOS_ADMIN_DATA = []; }
   renderVideosAdminList();
 }
+function fmtVideoDate(s) {
+  if (!s) return "-";
+  const d = new Date(String(s).length === 10 ? s + "T00:00:00" : s);
+  if (Number.isNaN(d.getTime())) return "-";
+  return d.toLocaleDateString(currentLang === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
 function renderVideosAdminList() {
   const wrap = document.getElementById("vid-admin-list");
   if (!wrap) return;
@@ -13538,6 +13577,7 @@ function renderVideosAdminList() {
       <div style="min-width:0;">
         <div class="title">${escapeAttr(v.titleEn || v.titleAr)}</div>
         <div class="sub">${escapeAttr(t("videoCat_" + v.category))} · ${escapeAttr(t("videoVis_" + v.visibility))}${v.url.startsWith("/videos/") ? " · " + escapeAttr(t("videoBuiltIn")) : ""}</div>
+        <div class="sub vid-dates">${escapeAttr(t("videoDateLabel"))}: <b>${escapeAttr(fmtVideoDate(v.videoDate))}</b> · ${escapeAttr(t("videoDateAdded"))}: ${escapeAttr(fmtVideoDate(v.createdAt))}${v.updatedAt ? " · " + escapeAttr(t("videoDateUpdated")) + ": " + escapeAttr(fmtVideoDate(v.updatedAt)) : ""}</div>
       </div>
     </div>
     <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
@@ -13568,6 +13608,7 @@ function renderVideosAdminList() {
     document.getElementById("vid-desc-ar").value = v.descAr || "";
     document.getElementById("vid-category").value = v.category;
     document.getElementById("vid-visibility").value = v.visibility;
+    document.getElementById("vid-date").value = v.videoDate || "";
     document.getElementById("vid-file").value = "";
     document.getElementById("vid-poster").value = "";
     document.getElementById("vid-file-label").textContent = t("fieldVideoFileKeep");
@@ -13580,6 +13621,7 @@ function resetVideoForm() {
   ["vid-edit-id", "vid-title-en", "vid-title-ar", "vid-desc-en", "vid-desc-ar", "vid-file", "vid-poster"].forEach((id) => { document.getElementById(id).value = ""; });
   document.getElementById("vid-category").value = "start";
   document.getElementById("vid-visibility").value = "public";
+  document.getElementById("vid-date").value = new Date().toISOString().slice(0, 10);
   document.getElementById("vid-file-label").textContent = t("fieldVideoFile");
   document.getElementById("vid-submit").textContent = t("btnAddVideo");
   document.getElementById("vid-cancel-edit").classList.add("hidden");
@@ -13600,6 +13642,7 @@ document.getElementById("vid-submit").addEventListener("click", async () => {
   fd.append("descAr", document.getElementById("vid-desc-ar").value.trim());
   fd.append("category", document.getElementById("vid-category").value);
   fd.append("visibility", document.getElementById("vid-visibility").value);
+  fd.append("videoDate", document.getElementById("vid-date").value);
   if (file) fd.append("video", file);
   if (poster) fd.append("poster", poster);
   const btn = document.getElementById("vid-submit");
